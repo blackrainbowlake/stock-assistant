@@ -1,7 +1,7 @@
 """Personal WeChat & Webhook notification clients with automatic failover and cooldown throttling.
 
-Primary channel: WxPusher (100% free, unlimited personal push via official WeChat service account).
-Backup channels: PushPlus (200/day free), ServerChan, and optional WeCom/Feishu/DingTalk Webhook.
+Primary channel: ServerChan (Server酱 Turbo, single SendKey WeChat push).
+Backup channels: PushPlus (200/day free), WxPusher, and optional WeCom/Feishu/DingTalk Webhook.
 """
 
 from __future__ import annotations
@@ -171,16 +171,16 @@ class NotificationDispatcher:
         self.registry = registry or CHANNEL_REGISTRY
 
     def _ordered_channels(self, settings: dict[str, Any]) -> list[BaseNotifier]:
-        primary = str(settings.get("notifier_primary") or "wxpusher")
+        primary = str(settings.get("notifier_primary") or "serverchan")
         if primary == "none":
             return []
-        order = [primary] + [k for k in ("wxpusher", "pushplus", "serverchan", "webhook") if k != primary]
+        order = [primary] + [k for k in ("serverchan", "pushplus", "wxpusher", "webhook") if k != primary]
         return [self.registry[k] for k in order if k in self.registry and self.registry[k].is_configured(settings)]
 
     def send_message(self, title: str, content_md: str, settings: dict[str, Any]) -> dict[str, Any]:
         channels = self._ordered_channels(settings)
         if not channels:
-            return {"ok": False, "channel": "", "message": "未配置任何微信/IM推送通道（请到设置页填写 WxPusher 或 PushPlus Token）"}
+            return {"ok": False, "channel": "", "message": "未配置任何微信/IM推送通道（请到设置页填写 Server酱 SendKey 或其他通道 Token）"}
         errors = []
         for ch in channels:
             ok, msg = ch.send(title, content_md, settings)

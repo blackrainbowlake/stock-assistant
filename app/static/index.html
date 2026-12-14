@@ -449,30 +449,29 @@
   <div id="tab-settings" class="pane">
     <div class="grid-2 mb12">
       <div class="card">
-        <div class="section-title"><span>个人微信推送配置（免费稳定不限量）</span></div>
+        <div class="section-title"><span>个人微信推送配置（默认 Server酱为主通道）</span></div>
         <div class="guide-box">
-          <b>推荐首选 WxPusher（个人完全免费、无每日条数上限、微信官方服务号秒达）2 分钟开通：</b>
+          <b>默认主通道 Server酱（1 分钟仅需 1 个 SendKey 即可微信收消息）：</b>
           <ol>
-            <li>浏览器打开 <b>wxpusher.zjiecode.com</b>，用手机微信扫码登录后台；</li>
-            <li>点左侧「应用管理 → 创建应用」，复制生成的 <code>APP_TOKEN</code> 填到下方；</li>
-            <li>用微信扫描该应用的「关注二维码」，然后点「用户管理」复制你的 <code>UID</code> 填到下方；</li>
-            <li>点击「保存全部设置」再点「发送测试微信消息」，手机秒收即生效！（可选填 PushPlus Token 作 200条/日 热备）</li>
+            <li>浏览器打开 <b>sct.ftqq.com</b>，用手机微信扫码登录；</li>
+            <li>在「Key&amp;API」页面复制你的 <code>SendKey</code>（形如 <code>SCTxxxxxx</code>）填入下方；</li>
+            <li>确认主推送通道为「Server酱」，点击「保存全部设置」再点「发送测试微信消息」即可生效！（下方 PushPlus / WxPusher / Webhook 可选填作热备）</li>
           </ol>
         </div>
         <div class="form-grid">
           <label class="fld">主推送通道
             <select id="set_notifier_primary">
-              <option value="wxpusher">WxPusher（免费不限量主推）</option>
+              <option value="serverchan">Server酱（主推）</option>
               <option value="pushplus">PushPlus（200条/日免费）</option>
-              <option value="serverchan">Server酱</option>
+              <option value="wxpusher">WxPusher（备选）</option>
               <option value="webhook">企微/飞书/钉钉 Webhook</option>
               <option value="none">关闭推送</option>
             </select>
           </label>
-          <label class="fld">WxPusher APP_TOKEN / SPT<input id="set_wxpusher_app_token" placeholder="AT_xxxxxx 或 SPT_xxxxxx" /></label>
-          <label class="fld">WxPusher UID (SPT模式可留空)<input id="set_wxpusher_uid" placeholder="UID_xxxxxx" /></label>
+          <label class="fld">Server酱 SendKey (主通道)<input id="set_serverchan_key" placeholder="SCTxxxxxx" /></label>
           <label class="fld">PushPlus Token (热备)<input id="set_pushplus_token" placeholder="可选" /></label>
-          <label class="fld">Server酱 SendKey (备选)<input id="set_serverchan_key" placeholder="可选" /></label>
+          <label class="fld">WxPusher APP_TOKEN (备选)<input id="set_wxpusher_app_token" placeholder="AT_xxxxxx（可选）" /></label>
+          <label class="fld">WxPusher UID (备选)<input id="set_wxpusher_uid" placeholder="UID_xxxxxx（可选）" /></label>
           <label class="fld">Webhook URL (可选扩展)<input id="set_webhook_url" placeholder="https://..." /></label>
           <label class="fld">每日盘中推送上限(条)<input type="number" id="set_max_daily_intraday_pushes" /></label>
           <label class="fld">同标的冷却时长(分钟)<input type="number" id="set_signal_cooldown_minutes" /></label>

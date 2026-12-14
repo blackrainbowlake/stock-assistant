@@ -1,1 +1,1 @@
-"""Pluggable IM notification channels (WxPusher primary + PushPlus/ServerChan failover + Webhook)."""
+"""Pluggable IM notification channels (ServerChan primary + PushPlus/WxPusher failover + Webhook)."""

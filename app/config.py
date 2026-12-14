@@ -373,7 +373,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "enable_premarket_brief": True,
     "enable_tail_decision_push": True,
     "enable_postmarket_summary": True,
-    "notifier_primary": "wxpusher",  # wxpusher | pushplus | serverchan | none
+    "notifier_primary": "serverchan",  # serverchan | pushplus | wxpusher | webhook | none
     "wxpusher_app_token": "",
     "wxpusher_uid": "",
     "pushplus_token": "",

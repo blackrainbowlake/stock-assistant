@@ -7,7 +7,7 @@ This folder (`ashare-t-assistant/`) is a **100% standalone, portable** Python + 
 ```text
 ashare-t-assistant/
 ├── AGENTS.md                   # You are here — keep updated on schema/provider changes
-├── README.md                   # End-user quickstart & WxPusher 2-min WeChat setup
+├── README.md                   # End-user quickstart & ServerChan WeChat setup
 ├── .gitignore                  # Protects personal data/assistant.db, tokens, logs, .venv
 ├── requirements.txt            # Minimal runtime deps (fastapi, uvicorn, pydantic, requests)
 ├── requirements-dev.txt        # Dev/test extras (httpx for FastAPI TestClient, pytest)

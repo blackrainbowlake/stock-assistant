@@ -62,7 +62,7 @@ class CoreTests(unittest.TestCase):
         self.assertNotIn("sh512690", syms)
         self.assertNotIn("sh512010", syms)
         cfg = db.get_settings(db_path=self.db_path)
-        self.assertEqual(cfg["notifier_primary"], "wxpusher")
+        self.assertEqual(cfg["notifier_primary"], "serverchan")
         self.assertFalse(cfg["allow_chinext"])
 
     def test_bridge_fallback_when_db_missing(self) -> None:
@@ -182,9 +182,9 @@ class CoreTests(unittest.TestCase):
         self.assertLess(p2["avg_cost"], 1.250)  # Cost basis diluted!
 
     def test_notifier_failover_and_cooldown(self) -> None:
-        wx_fail = _FakeNotifier("wxpusher", should_ok=False)
+        sc_fail = _FakeNotifier("serverchan", should_ok=False)
         pp_ok = _FakeNotifier("pushplus", should_ok=True)
-        disp = NotificationDispatcher(registry={"wxpusher": wx_fail, "pushplus": pp_ok})
+        disp = NotificationDispatcher(registry={"serverchan": sc_fail, "pushplus": pp_ok})
         cfg = db.get_settings(db_path=self.db_path)
 
         sig = {
@@ -195,7 +195,7 @@ class CoreTests(unittest.TestCase):
         }
         r1 = disp.dispatch_signal(sig, cfg, now_dt=datetime(2026, 12, 14, 10, 15, 0), db_path=self.db_path)
         self.assertTrue(r1["pushed"])
-        self.assertEqual(r1["channel"], "pushplus")  # Automatic failover from wxpusher!
+        self.assertEqual(r1["channel"], "pushplus")  # Automatic failover from serverchan!
 
         # 20 minutes later -> blocked by 60-min cooldown!
         sig2 = {**sig, "created_at": "2026-12-14 10:35:00"}
