@@ -1,0 +1,21 @@
+# Python & virtualenvs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Personal local database (contains portfolio holdings & WeChat push tokens!)
+data/assistant.db
+data/assistant.db-wal
+data/assistant.db-shm
+data/logs/
+*.log
+
+# IDE & OS
+.vscode/
+.idea/
+.env
+.DS_Store
+Thumbs.db

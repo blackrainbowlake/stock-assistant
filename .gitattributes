@@ -1,0 +1,20 @@
+# Normalize line endings across Windows / macOS / Linux
+* text=auto
+
+# Windows batch & VBScript launchers MUST stay CRLF (AGENTS.md invariant)
+*.bat text eol=crlf
+*.vbs text eol=crlf
+
+# Keep Python, web assets, docs, and Docker files LF for cross-platform & container safety
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
+*.js text eol=lf
+Dockerfile text eol=lf
+
+# Binary files
+*.db binary
+*.png binary
+*.jpg binary
+*.ico binary

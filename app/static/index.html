@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>A股多模块联动辅助荐股与做T平台</title>
+<script src="/static/echarts.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1120; --surface: #111827; --surface2: #1e293b; --border: #273449;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+    --green: #10b981; --yellow: #f59e0b; --red: #f43f5e; --purple: #a78bfa;
+    --up: #f43f5e; --down: #10b981; /* A-share convention: red up, green down */
+  }
+  [data-theme="light"] {
+    --bg: #f1f5f9; --surface: #ffffff; --surface2: #f8fafc; --border: #dbe3ee;
+    --text: #0f172a; --muted: #64748b; --accent: #0284c7;
+    --green: #059669; --yellow: #d97706; --red: #e11d48; --purple: #7c3aed;
+    --up: #e11d48; --down: #059669;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.5; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 14px 18px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.2px; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }
+  .badge.live { color: var(--green); border-color: rgba(16,185,129,.4); }
+  .badge.warn { color: var(--yellow); border-color: rgba(245,158,11,.4); }
+  .badge.danger { color: var(--red); border-color: rgba(244,63,94,.4); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { cursor: pointer; border: 1px solid var(--border); background: var(--surface2); color: var(--text); padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; transition: .15s; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #061320; }
+  button.primary:hover { opacity: .9; color: #061320; }
+  button.success { background: var(--green); border-color: var(--green); color: #041b12; }
+  button.sm { padding: 3px 8px; font-size: 11px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* 3-Layer Risk Bar */
+  .risk-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 1050px) { .risk-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .risk-bar { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .risk-card { display: flex; flex-direction: column; gap: 5px; }
+  .risk-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.yellow { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+  .dot.red { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .kv-row { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 11px; color: var(--muted); }
+  .kv-row b { color: var(--text); font-weight: 600; }
+
+  /* Tabs */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .tab { padding: 7px 14px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-weight: 600; }
+  .tab.active { background: var(--surface2); border-color: var(--accent); color: var(--accent); }
+  .pane { display: none; }
+  .pane.active { display: block; }
+
+  /* Grids & Tables */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 1050px) { .grid-4, .grid-5, .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }
+  .section-title { font-size: 14px; font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sub { font-size: 11px; color: var(--muted); font-weight: 400; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; }
+  .kpi .k { font-size: 11px; color: var(--muted); }
+  .kpi .v { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; background: var(--surface2); position: sticky; top: 0; }
+  .tbl-wrap { overflow-x: auto; max-height: 460px; border: 1px solid var(--border); border-radius: 8px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+  .pill.def { background: rgba(16,185,129,.16); color: var(--green); }
+  .pill.cross { background: rgba(245,158,11,.16); color: var(--yellow); }
+  .pill.off { background: rgba(56,189,248,.16); color: var(--accent); }
+  .pill.ok { background: rgba(16,185,129,.15); color: var(--green); }
+  .pill.no { background: rgba(244,63,94,.15); color: var(--red); }
+
+  /* Signal cards */
+  .sig-card { border-left: 4px solid var(--accent); background: var(--surface2); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+  .sig-card.high { border-left-color: var(--red); }
+  .sig-card.tail { border-left-color: var(--yellow); }
+  .sig-card.pos_t { border-left-color: var(--green); }
+
+  /* Forms */
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+  label.fld { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+  input, select { background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 6px 8px; border-radius: 6px; font-size: 12px; width: 100%; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .progress { height: 7px; background: var(--surface2); border-radius: 999px; overflow: hidden; margin-top: 6px; border: 1px solid var(--border); }
+  .progress > div { height: 100%; border-radius: 999px; }
+  .chart-box { width: 100%; height: 340px; }
+  .chart-box.tall { height: 420px; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: var(--surface2); border: 1px solid var(--accent); color: var(--text); padding: 10px 14px; border-radius: 8px; font-size: 12px; z-index: 999; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); max-width: 420px; }
+  .guide-box { background: rgba(56,189,248,.08); border: 1px solid rgba(56,189,248,.3); border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px; }
+  .guide-box ol { margin: 6px 0 0; padding-left: 18px; }
+  .guide-box li { margin-bottom: 3px; }
+  .mb12 { margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>A股多模块联动辅助荐股与做T平台</h1>
+      <span id="phaseBadge" class="badge">加载中...</span>
+      <span id="pollBadge" class="badge">上次刷新: --</span>
+    </div>
+    <div class="actions">
+      <button class="primary" id="btnRefresh" onclick="refreshNow()">刷新实时行情</button>
+      <button id="btnSync" onclick="syncHistory()">同步3年日线</button>
+      <button onclick="toggleTheme()">暗/亮切换</button>
+    </div>
+  </header>
+
+  <!-- Persistent 3-Layer Market-Radar Bridge + Regime Stance -->
+  <div class="risk-bar" id="riskBar">
+    <div class="card risk-card"><div class="risk-head"><span>加载三层大盘信号中...</span></div></div>
+  </div>
+
+  <!-- Navigation Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="overview" onclick="switchTab('overview')">今日信号与监控</button>
+    <button class="tab" data-tab="seesaw" onclick="switchTab('seesaw')">跷跷板与相关性</button>
+    <button class="tab" data-tab="portfolio" onclick="switchTab('portfolio')">持仓与做T账本</button>
+    <button class="tab" data-tab="backtest" onclick="switchTab('backtest')">3年回测验证</button>
+    <button class="tab" data-tab="settings" onclick="switchTab('settings')">标的池与微信设置</button>
+  </div>
+
+  <!-- TAB 1: Overview & Live Signals -->
+  <div id="tab-overview" class="pane active">
+    <div class="grid-4 mb12" id="moduleCards"></div>
+
+    <div class="grid-2 mb12">
+      <div class="card">
+        <div class="section-title">
+          <span>实时活跃信号与尾盘预筛</span>
+          <span class="sub">自动经过 T+1 与佣金摩擦防火墙校验</span>
+        </div>
+        <div id="liveSignalsBox"><div class="muted">暂无触发信号</div></div>
+      </div>
+      <div class="card">
+        <div class="section-title">
+          <span>近期信号与推送记录</span>
+          <span class="sub">可执行一键记账或忽略</span>
+        </div>
+        <div id="signalHistoryBox" style="max-height:260px;overflow-y:auto;"><div class="muted">暂无历史记录</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>四模块实时监控明细表</span>
+        <span class="sub" id="breadthSummary">板块广度: --</span>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>模块</th><th>代码/名称</th><th class="num">现价</th><th class="num">涨跌幅</th>
+              <th class="num">振幅</th><th class="num">VWAP / 偏离</th><th>MA20 / MA60</th>
+              <th class="num">一手成本</th><th>今日做T许可指引</th><th class="num">目标权重</th><th class="num">当前/可用股</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="assetBoardBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: Seesaw & Correlation -->
+  <div id="tab-seesaw" class="pane">
+    <div class="card mb12">
+      <div class="section-title">
+        <span>四模块盘中分时跷跷板对比（基准：沪深300）</span>
+        <span class="sub" id="seesawDate">日期: --</span>
+      </div>
+      <div id="seesawChart" class="chart-box"></div>
+    </div>
+    <div class="card">
+      <div class="section-title">
+        <span>跨模块动态相关性热力图（蓝/绿负相关 = 对冲引擎）</span>
+        <div>
+          <button class="sm" onclick="loadCorrelation(60)">近60日</button>
+          <button class="sm primary" onclick="loadCorrelation(120)">近120日</button>
+          <button class="sm" onclick="loadCorrelation(727)">近3年全周期</button>
+        </div>
+      </div>
+      <div id="corrChart" class="chart-box tall"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Portfolio & T+0 Ledger -->
+  <div id="tab-portfolio" class="pane">
+    <div class="grid-5 mb12" id="portKpis"></div>
+    <div id="rebalanceAlertBox" class="mb12"></div>
+
+    <div class="grid-2 mb12">
+      <div class="card">
+        <div class="section-title"><span>录入 / 校准当前底仓</span><span class="sub">填 0 股可清仓该项</span></div>
+        <div class="form-grid">
+          <label class="fld">标的<select id="posSym"></select></label>
+          <label class="fld">总持股数(股)<input type="number" id="posTotal" step="100" value="1000" /></label>
+          <label class="fld">成本均价(元)<input type="number" id="posCost" step="0.001" value="1.000" /></label>
+          <label class="fld">今日可用T+1股数(留空=全部)<input type="number" id="posAvail" step="100" placeholder="昨日底仓" /></label>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+          <button class="primary" onclick="submitSetPosition()">保存底仓</button>
+          <span class="sub">系统每日开盘自动将昨日总股数结转为今日 T+1 可卖股数</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span>3秒记一笔买/卖/做T/尾盘低吸</span><span class="sub">自动扣佣金印花税并摊薄成本</span></div>
+        <div class="form-grid">
+          <label class="fld">操作类型
+            <select id="trAction" onchange="toggleSellPriceField()">
+              <option value="pos_t">日内正T（低买高卖）</option>
+              <option value="rev_t">日内倒T（高卖低买）</option>
+              <option value="tail_buy">尾盘低吸（自动挂次日止盈止损）</option>
+              <option value="tail_sell">尾盘仓次日平仓</option>
+              <option value="buy">普通买入 / 补仓</option>
+              <option value="sell">普通卖出 / 减仓</option>
+            </select>
+          </label>
+          <label class="fld">标的<select id="trSym"></select></label>
+          <label class="fld">数量(股)<input type="number" id="trShares" step="100" value="500" /></label>
+          <label class="fld" id="trPriceLbl">买入成交价(元)<input type="number" id="trPrice" step="0.001" /></label>
+          <label class="fld" id="trSellWrap">卖出成交价(元)<input type="number" id="trSellPrice" step="0.001" /></label>
+          <label class="fld">备注<input type="text" id="trNote" placeholder="可选" /></label>
+        </div>
+        <div style="margin-top:10px;">
+          <button class="success" onclick="submitTrade()">确认记账</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb12">
+      <div class="section-title"><span>当前持仓明细（含做T摊薄后真实成本）</span></div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>模块</th><th>标的</th><th class="num">总股数 / 可卖(T+1)</th><th class="num">摊薄成本</th>
+              <th class="num">现价</th><th class="num">市值(元)</th><th class="num">实配 / 目标</th>
+              <th class="num">浮动盈亏</th><th class="num">累计T增厚</th><th>状态 / 尾盘止盈止损</th>
+            </tr>
+          </thead>
+          <tbody id="holdingsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>最近交易与做T流水</span></div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>日期</th><th>标的</th><th>类型</th><th class="num">股数</th><th class="num">买入/成交价</th><th class="num">卖出价(做T)</th><th class="num">费用</th><th class="num">已实现盈亏</th><th>备注</th></tr></thead>
+          <tbody id="ledgerBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: 3-Year Backtest -->
+  <div id="tab-backtest" class="pane">
+    <div class="card mb12">
+      <div class="section-title">
+        <span>策略历史回测验证（与实盘100%同源规则 · 严格无未来函数）</span>
+        <div>
+          <button class="sm" id="btBtn6m" onclick="loadBacktest('6m')">近半年</button>
+          <button class="sm" id="btBtn1y" onclick="loadBacktest('1y')">近1年</button>
+          <button class="sm primary" id="btBtn3y" onclick="loadBacktest('3y')">近3年全周期</button>
+        </div>
+      </div>
+      <div class="grid-4 mb12" id="btKpis"></div>
+      <div id="btChart" class="chart-box"></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="section-title"><span>逐年收益拆解（检验跨牛熊稳定性）</span></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>年份</th><th class="num">交易日</th><th class="num">完整定型方案</th><th class="num">纯动态底仓</th><th class="num">沪深300基准</th></tr></thead>
+            <tbody id="btYearlyBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title"><span>最近 15 笔尾盘低吸回测记录</span></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>买入日</th><th>退出日</th><th>标的</th><th class="num">扣费净收益</th></tr></thead>
+            <tbody id="btTailTradesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 5: Settings & Watchlist -->
+  <div id="tab-settings" class="pane">
+    <div class="grid-2 mb12">
+      <div class="card">
+        <div class="section-title"><span>个人微信推送配置（免费稳定不限量）</span></div>
+        <div class="guide-box">
+          <b>推荐首选 WxPusher（个人完全免费、无每日条数上限、微信官方服务号秒达）2 分钟开通：</b>
+          <ol>
+            <li>浏览器打开 <b>wxpusher.zjiecode.com</b>，用手机微信扫码登录后台；</li>
+            <li>点左侧「应用管理 → 创建应用」，复制生成的 <code>APP_TOKEN</code> 填到下方；</li>
+            <li>用微信扫描该应用的「关注二维码」，然后点「用户管理」复制你的 <code>UID</code> 填到下方；</li>
+            <li>点击「保存全部设置」再点「发送测试微信消息」，手机秒收即生效！（可选填 PushPlus Token 作 200条/日 热备）</li>
+          </ol>
+        </div>
+        <div class="form-grid">
+          <label class="fld">主推送通道
+            <select id="set_notifier_primary">
+              <option value="wxpusher">WxPusher（免费不限量主推）</option>
+              <option value="pushplus">PushPlus（200条/日免费）</option>
+              <option value="serverchan">Server酱</option>
+              <option value="webhook">企微/飞书/钉钉 Webhook</option>
+              <option value="none">关闭推送</option>
+            </select>
+          </label>
+          <label class="fld">WxPusher APP_TOKEN<input id="set_wxpusher_app_token" placeholder="AT_xxxxxx" /></label>
+          <label class="fld">WxPusher UID<input id="set_wxpusher_uid" placeholder="UID_xxxxxx" /></label>
+          <label class="fld">PushPlus Token (热备)<input id="set_pushplus_token" placeholder="可选" /></label>
+          <label class="fld">Server酱 SendKey (备选)<input id="set_serverchan_key" placeholder="可选" /></label>
+          <label class="fld">Webhook URL (可选扩展)<input id="set_webhook_url" placeholder="https://..." /></label>
+          <label class="fld">每日盘中推送上限(条)<input type="number" id="set_max_daily_intraday_pushes" /></label>
+          <label class="fld">同标的冷却时长(分钟)<input type="number" id="set_signal_cooldown_minutes" /></label>
+        </div>
+        <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;">
+          <button class="primary" onclick="saveSettings()">保存全部设置</button>
+          <button class="success" onclick="sendTestPush()">发送测试微信消息</button>
+          <button onclick="sendBriefNow('premarket')">试发盘前晨报</button>
+          <button onclick="sendBriefNow('tail')">试发尾盘决策包</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span>资金、佣金防火墙与风控参数</span></div>
+        <div class="form-grid">
+          <label class="fld">总规划资金(元)<input type="number" id="set_total_capital" step="1000" /></label>
+          <label class="fld">当前可用现金(元)<input type="number" id="set_available_cash" step="500" /></label>
+          <label class="fld">永久现金保底比例(%)<input type="number" id="set_cash_reserve_pct" step="5" /></label>
+          <label class="fld">尾盘低吸单笔上限(%)<input type="number" id="set_tail_buy_alloc_pct" step="5" /></label>
+          <label class="fld">个股单手价格上限(元, 0不限)<input type="number" id="set_max_lot_cost" step="500" /></label>
+          <label class="fld">ETF最低佣金(元, 免五填0)<input type="number" id="set_etf_min_commission" step="1" /></label>
+          <label class="fld">个股最低佣金(元, 免五填0)<input type="number" id="set_stock_min_commission" step="1" /></label>
+          <label class="fld">最小盈亏成本倍数<input type="number" id="set_min_edge_cost_ratio" step="0.5" /></label>
+          <label class="fld">沪深300均线确认天数<input type="number" id="set_regime_confirm_days" min="1" max="10" /></label>
+          <label class="fld">允许创业板(300)个股
+            <select id="set_allow_chinext"><option value="false">否（默认仅主板）</option><option value="true">是（已开通300）</option></select>
+          </label>
+          <label class="fld">尾盘低吸要求站稳MA60
+            <select id="set_tail_require_ma60"><option value="true">是（3年全正推荐）</option><option value="false">否</option></select>
+          </label>
+          <label class="fld">顺风允许科技ETF尾盘反抽
+            <select id="set_allow_tech_tail_when_ma60"><option value="false">否（仅稳健/跨资产池）</option><option value="true">是（仅限站MA60+无红灯）</option></select>
+          </label>
+        </div>
+        <div style="margin-top:10px;">
+          <button class="primary" onclick="saveSettings()">保存风控参数</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>四模块标的池管理（可随时启用/停用或新增自定义标的）</span>
+      </div>
+      <div class="form-grid mb12" style="background:var(--surface2);padding:10px;border-radius:8px;">
+        <label class="fld">新增代码 (如 sh510300)<input id="addSym" placeholder="sh/sz + 6位数字" /></label>
+        <label class="fld">名称<input id="addName" placeholder="标的简称" /></label>
+        <label class="fld">类型<select id="addType"><option value="etf">ETF(免印花税)</option><option value="stock">主板个股</option></select></label>
+        <label class="fld">归属模块<select id="addMod"><option value="defense">模块A · 防守基石</option><option value="cross_asset">模块B · 跨资产T+0</option><option value="offense">模块C · 科技进攻</option></select></label>
+        <label class="fld">原生T+0<select id="addT0"><option value="0">否(T+1)</option><option value="1">是(场内T+0)</option></select></label>
+        <label class="fld">&nbsp;<button class="primary" onclick="addCustomAsset()">添加标的</button></label>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>模块</th><th>代码</th><th>名称</th><th>类型/T+0</th><th>启用</th><th>日内正T</th><th>尾盘低吸</th><th class="num">触发阈值%</th><th>说明</th></tr></thead>
+          <tbody id="watchlistBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let STATE = null;
+let seesawChart = null, corrChart = null, btChart = null;
+let btLoaded = false;
+
+const PHASE_MAP = {
+  premarket: ['盘前准备', 'warn'],
+  morning: ['早盘交易中', 'live'],
+  noon: ['午间休市', ''],
+  afternoon: ['午盘交易中', 'live'],
+  tail_window: ['尾盘决策窗口 (30s刷新)', 'danger'],
+  closing: ['收盘集合竞价', 'warn'],
+  postmarket: ['盘后同步复盘', 'warn'],
+  idle: ['非交易时段 (静默休眠)', ''],
+};
+const MOD_PILL = {
+  defense: '<span class="pill def">防守基石</span>',
+  cross_asset: '<span class="pill cross">跨资产T+0</span>',
+  offense: '<span class="pill off">科技进攻</span>',
+};
+const ACTION_CN = { buy:'买入/补仓', sell:'卖出', pos_t:'日内正T', rev_t:'日内倒T', tail_buy:'尾盘低吸', tail_sell:'尾盘平仓' };
+
+function toast(msg, ms = 3200) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._tTimer);
+  window._tTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+
+function fmtPct(v) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '--';
+  const cls = v > 0 ? 'up' : (v < 0 ? 'down' : '');
+  return `<span class="${cls}">${v > 0 ? '+' : ''}${Number(v).toFixed(2)}%</span>`;
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  if (STATE) { renderSeesaw(); renderCorr(STATE.correlation); }
+  if (window._lastBt) renderBacktest(window._lastBt);
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  setTimeout(() => {
+    if (name === 'seesaw') { renderSeesaw(); renderCorr(STATE.correlation); }
+    if (name === 'backtest') { if (!btLoaded) loadBacktest('3y'); else if (btChart) btChart.resize(); }
+  }, 60);
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || data.message || `HTTP ${r.status}`);
+  return data;
+}
+
+async function loadDashboard() {
+  try {
+    STATE = await api('/api/dashboard');
+    renderAll();
+  } catch (e) {
+    toast('加载失败: ' + e.message, 5000);
+  }
+}
+
+async function refreshNow() {
+  const btn = document.getElementById('btnRefresh');
+  btn.disabled = true; btn.textContent = '刷新中...';
+  try {
+    const res = await api('/api/refresh', { method: 'POST' });
+    toast(`已刷新 ${res.quote_count} 个标的，当前活跃信号 ${res.signal_count} 条`);
+    await loadDashboard();
+  } catch (e) { toast('刷新失败: ' + e.message, 5000); }
+  finally { btn.disabled = false; btn.textContent = '刷新实时行情'; }
+}
+
+async function syncHistory() {
+  const btn = document.getElementById('btnSync');
+  btn.disabled = true; btn.textContent = '同步中(约10秒)...';
+  try {
+    const res = await api('/api/sync_history', { method: 'POST' });
+    toast(res.detail || '同步完成', 4500);
+    await loadDashboard();
+    if (btLoaded) loadBacktest(window._curBtHorizon || '3y');
+  } catch (e) { toast('同步失败: ' + e.message, 5000); }
+  finally { btn.disabled = false; btn.textContent = '同步3年日线'; }
+}
+
+function renderAll() {
+  const rt = STATE.runtime || {};
+  const [pLbl, pCls] = PHASE_MAP[rt.session_phase] || [rt.session_phase || '--', ''];
+  const pb = document.getElementById('phaseBadge');
+  pb.textContent = pLbl; pb.className = 'badge ' + pCls;
+  document.getElementById('pollBadge').textContent = '上次刷新: ' + (rt.last_poll_at || '等待首次拉取');
+
+  renderRiskBar();
+  renderModules();
+  renderSignals();
+  renderAssetBoard();
+  renderPortfolio();
+  renderSettings();
+  renderWatchlist();
+}
+
+function renderRiskBar() {
+  const tl = STATE.three_layers || {};
+  const layers = tl.layers || {};
+  const reg = STATE.regime || {};
+  const srcTxt = tl.source_mode === 'market_radar_db'
+    ? `只读直连 market.db (${tl.data_date || '--'}) · 无需启动市场雷达`
+    : (tl.fallback_reason || '降级模式');
+
+  const mkLayer = (k) => {
+    const ly = layers[k] || {};
+    const ms = Object.entries(ly.metrics || {}).map(([mk, mv]) => `<span>${mk}: <b>${mv}</b></span>`).join('');
+    return `<div class="card risk-card">
+      <div class="risk-head"><span><i class="dot ${ly.light || 'yellow'}"></i>${ly.title || k}</span><span class="sub">${ly.label || ''}</span></div>
+      <div class="kv-row">${ms}</div>
+    </div>`;
+  };
+
+  const streakTxt = reg.tilt_mode === 'offensive'
+    ? `连续站稳MA20 ${reg.streak_above_ma20 || 0} 日`
+    : `跌破MA20 ${reg.streak_below_ma20 || 0} 日`;
+  const regCard = `<div class="card risk-card">
+    <div class="risk-head">
+      <span><i class="dot ${reg.tilt_mode === 'offensive' ? 'green' : 'yellow'}"></i>策略基调：${reg.tilt_mode === 'offensive' ? '顺风进攻' : '逆风防守'}</span>
+      <span class="badge">${reg.effective_base_cap_pct || 70}% 底仓</span>
+    </div>
+    <div style="font-size:11px;font-weight:600;">${reg.macro_stance || '--'}</div>
+    <div class="kv-row">
+      <span>沪深300: <b>${reg.csi300_close || '--'}</b> (MA20: ${reg.csi300_ma20 || '--'})</span>
+      <span>${streakTxt}</span>
+      <span>${srcTxt}</span>
+    </div>
+  </div>`;
+
+  document.getElementById('riskBar').innerHTML = mkLayer('environment') + mkLayer('structure') + mkLayer('volatility') + regCard;
+}
+
+function renderModules() {
+  const ml = STATE.module_live || {};
+  const drift = (STATE.portfolio || {}).module_drift || {};
+  const order = [
+    ['defense', '模块A · A股防守基石', '#10b981'],
+    ['cross_asset', '模块B · 跨资产T+0稳定器', '#f59e0b'],
+    ['offense', '模块C · 科技进攻引擎', '#38bdf8'],
+    ['cash', '模块D · 机动现金与补仓池', '#94a3b8'],
+  ];
+  document.getElementById('moduleCards').innerHTML = order.map(([k, title, color]) => {
+    const d = drift[k] || { actual_pct: 0, target_pct: 0, diff_pct: 0, actual_value: 0 };
+    const lv = ml[k];
+    const chgHtml = k === 'cash' ? '<span class="muted">逆回购 / 尾盘弹药</span>' : `今日均涨 ${fmtPct(lv?.avg_pct_chg)} · 均振幅 ${(lv?.avg_amp_pct || 0).toFixed(2)}%`;
+    return `<div class="card">
+      <div class="risk-head"><span>${title}</span><span class="sub">目标 ${d.target_pct}%</span></div>
+      <div style="margin:5px 0;font-size:12px;">${chgHtml}</div>
+      <div class="kv-row"><span>实际占比: <b>${d.actual_pct}%</b> (¥${Number(d.actual_value || 0).toLocaleString()})</span><span>偏差: <b>${d.diff_pct > 0 ? '+' : ''}${d.diff_pct}%</b></span></div>
+      <div class="progress"><div style="width:${Math.min(100, d.actual_pct)}%;background:${color};"></div></div>
+    </div>`;
+  }).join('');
+}
+
+function renderSignals() {
+  const sigs = (STATE.eval || {}).signals || [];
+  const box = document.getElementById('liveSignalsBox');
+  if (!sigs.length) {
+    box.innerHTML = `<div class="muted" style="padding:12px 0;">当前无触发买卖点。盘中低波正T需满足「站稳MA20 + 跌破VWAP企稳」，尾盘低吸在 14:35~14:50 扫描站稳MA60急跌标的。</div>`;
+  } else {
+    box.innerHTML = sigs.map(s => {
+      const cls = s.signal_type.startsWith('tail_exit') ? 'high' : (s.signal_type === 'tail_buy' ? 'tail' : 'pos_t');
+      const fw = s.cost_pass ? '<span class="pill ok">通过佣金防火墙</span>' : '<span class="pill no">佣金占比过高(仅观察)</span>';
+      return `<div class="sig-card ${cls}">
+        <div>
+          <div style="font-weight:700;">${s.title} ${fw}</div>
+          <div class="kv-row" style="margin-top:4px;">
+            <span>触发价: <b>${s.trigger_price}</b></span>
+            ${s.target_price ? `<span>参考止盈/卖回: <b>${s.target_price}</b></span>` : ''}
+            ${s.stop_price ? `<span>硬止损: <b>${s.stop_price}</b></span>` : ''}
+            ${s.suggested_shares ? `<span>建议股数: <b>${s.suggested_shares}</b></span>` : ''}
+            <span>毛利/成本: <b>${s.expected_edge_pct}% / ${s.est_cost_pct}%</b></span>
+          </div>
+        </div>
+        <div>
+          <button class="sm primary" onclick="prefillFromSignal('${s.symbol}','${s.signal_type}',${s.trigger_price},${s.suggested_shares || 100})">去记账</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  const hist = STATE.signal_history || [];
+  const hbox = document.getElementById('signalHistoryBox');
+  if (!hist.length) {
+    hbox.innerHTML = '<div class="muted" style="padding:12px 0;">暂无已记录推送事件。</div>';
+  } else {
+    hbox.innerHTML = hist.map(h => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+        <div>
+          <div style="font-weight:600;">${h.title} ${h.pushed ? '<span class="pill ok">已推微信</span>' : ''}</div>
+          <div class="sub">${h.created_at} · 触发价 ${h.trigger_price} · 状态: ${h.user_status}</div>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button class="sm" onclick="setSignalStatus(${h.id},'done')">已执行</button>
+          <button class="sm" onclick="setSignalStatus(${h.id},'ignored')">忽略</button>
+        </div>
+      </div>`).join('');
+  }
+}
+
+function prefillFromSignal(sym, sigType, price, shares) {
+  switchTab('portfolio');
+  document.getElementById('trSym').value = sym;
+  const actMap = { intraday_pos_t: 'pos_t', tail_buy: 'tail_buy', tail_exit_tp: 'tail_sell', tail_exit_sl: 'tail_sell', tail_exit_eod: 'tail_sell' };
+  document.getElementById('trAction').value = actMap[sigType] || 'buy';
+  document.getElementById('trShares').value = shares || 100;
+  document.getElementById('trPrice').value = price;
+  toggleSellPriceField();
+}
+
+async function setSignalStatus(id, status) {
+  try {
+    await api(`/api/signals/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+    toast('状态已更新');
+    await loadDashboard();
+  } catch (e) { toast('更新失败: ' + e.message); }
+}
+
+function renderAssetBoard() {
+  const br = STATE.breadth || {};
+  document.getElementById('breadthSummary').textContent =
+    `实时板块广度: ${br.breadth_pct ?? '--'}% (${br.up || 0}涨/${br.down || 0}跌) · 沪深300: ${br.csi300_pct !== undefined && br.csi300_pct !== null ? (br.csi300_pct > 0 ? '+' : '') + br.csi300_pct + '%' : '--'}`;
+  const board = (STATE.eval || {}).asset_board || [];
+  document.getElementById('assetBoardBody').innerHTML = board.map(a => `
+    <tr>
+      <td>${MOD_PILL[a.module] || a.module}</td>
+      <td><b>${a.name}</b> <span class="sub">${a.symbol}${a.is_t0 ? ' · T+0' : ''}</span></td>
+      <td class="num"><b>${Number(a.price).toFixed(a.asset_type === 'etf' ? 3 : 2)}</b></td>
+      <td class="num">${fmtPct(a.pct_chg)}</td>
+      <td class="num">${Number(a.amp_pct).toFixed(2)}%</td>
+      <td class="num">${Number(a.vwap).toFixed(a.asset_type === 'etf' ? 3 : 2)} (${fmtPct(a.vwap_dev_pct)})</td>
+      <td>
+        <span class="pill ${a.prev_above_ma20 ? 'ok' : 'no'}">MA20${a.prev_above_ma20 ? '↑' : '↓'}</span>
+        <span class="pill ${a.above_ma60 ? 'ok' : 'no'}">MA60${a.above_ma60 ? '↑' : '↓'}</span>
+      </td>
+      <td class="num">¥${Math.round(a.lot_cost).toLocaleString()} ${a.lot_ok ? '' : '<span class="pill no">超单手上限</span>'}</td>
+      <td>${a.t_stance}</td>
+      <td class="num">${a.target_weight_pct}%</td>
+      <td class="num">${a.total_shares} / <b>${a.available_shares}</b></td>
+      <td><button class="sm" onclick="prefillFromSignal('${a.symbol}','${a.intraday_t_enabled ? 'intraday_pos_t' : 'buy'}',${a.price},100)">记账</button></td>
+    </tr>`).join('');
+}
+
+function renderPortfolio() {
+  const p = STATE.portfolio || {};
+  document.getElementById('portKpis').innerHTML = [
+    ['账户总权益', `¥${Number(p.total_equity || 0).toLocaleString()}`, ''],
+    ['当前持仓市值', `¥${Number(p.market_value || 0).toLocaleString()} (${p.invested_pct || 0}%)`, ''],
+    ['可用机动现金', `¥${Number(p.available_cash || 0).toLocaleString()} (${p.cash_pct || 0}%)`, ''],
+    ['持仓浮动盈亏', `¥${(p.unrealized_pnl || 0) >= 0 ? '+' : ''}${Number(p.unrealized_pnl || 0).toFixed(2)}`, (p.unrealized_pnl || 0) >= 0 ? 'up' : 'down'],
+    ['累计做T净增厚', `¥${(p.total_t_profit || 0) >= 0 ? '+' : ''}${Number(p.total_t_profit || 0).toFixed(2)}`, (p.total_t_profit || 0) >= 0 ? 'up' : 'down'],
+  ].map(([k, v, cls]) => `<div class="kpi"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`).join('');
+
+  const hints = p.rebalance_hints || [];
+  document.getElementById('rebalanceAlertBox').innerHTML = hints.length
+    ? `<div class="guide-box"><b>仓位再平衡建议：</b> ${hints.join(' ｜ ')}</div>` : '';
+
+  // Populate symbol selectors
+  const tradable = (STATE.watchlist || []).filter(a => a.module !== 'benchmark');
+  const opts = tradable.map(a => `<option value="${a.symbol}">${a.name} (${a.symbol})</option>`).join('');
+  ['posSym', 'trSym'].forEach(id => {
+    const sel = document.getElementById(id);
+    const prev = sel.value;
+    sel.innerHTML = opts;
+    if (prev) sel.value = prev;
+  });
+  toggleSellPriceField();
+
+  const hs = p.holdings || [];
+  document.getElementById('holdingsBody').innerHTML = hs.length ? hs.map(h => `
+    <tr>
+      <td>${MOD_PILL[h.module] || h.module}</td>
+      <td><b>${h.name}</b> <span class="sub">${h.symbol}</span></td>
+      <td class="num">${h.total_shares} / <b>${h.available_shares}</b></td>
+      <td class="num">${h.avg_cost}</td>
+      <td class="num">${h.cur_price} (${fmtPct(h.pct_chg)})</td>
+      <td class="num">¥${Number(h.market_value).toLocaleString()}</td>
+      <td class="num">${h.actual_weight_pct}% / ${h.target_weight_pct}%</td>
+      <td class="num"><span class="${h.unrealized_pnl >= 0 ? 'up' : 'down'}">¥${h.unrealized_pnl >= 0 ? '+' : ''}${h.unrealized_pnl} (${h.unrealized_pnl_pct}%)</span></td>
+      <td class="num"><span class="${h.t_profit_cum >= 0 ? 'up' : 'down'}">¥${h.t_profit_cum >= 0 ? '+' : ''}${h.t_profit_cum}</span></td>
+      <td>
+        ${h.today_t_done ? '<span class="pill ok">今日已T</span>' : ''}
+        ${h.tail_entry_price ? `<span class="pill cross">尾盘仓 盈${h.tail_tp_price}/损${h.tail_sl_price}</span>` : ''}
+      </td>
+    </tr>`).join('') : '<tr><td colspan="10" class="muted">暂无持仓记录，请在上方录入当前底仓或记一笔交易。</td></tr>';
+
+  const lg = p.recent_ledger || [];
+  document.getElementById('ledgerBody').innerHTML = lg.length ? lg.map(x => `
+    <tr>
+      <td>${x.trade_date}</td><td><b>${x.symbol}</b></td><td>${ACTION_CN[x.action] || x.action}</td>
+      <td class="num">${x.shares}</td><td class="num">${x.price}</td><td class="num">${x.sell_price ?? '--'}</td>
+      <td class="num">¥${x.fee}</td>
+      <td class="num"><span class="${x.realized_pnl >= 0 ? 'up' : 'down'}">¥${x.realized_pnl >= 0 ? '+' : ''}${x.realized_pnl}</span></td>
+      <td class="sub">${x.note || ''}</td>
+    </tr>`).join('') : '<tr><td colspan="9" class="muted">暂无交易流水。</td></tr>';
+}
+
+function toggleSellPriceField() {
+  const act = document.getElementById('trAction').value;
+  const isT = (act === 'pos_t' || act === 'rev_t');
+  document.getElementById('trSellWrap').style.display = isT ? 'flex' : 'none';
+  document.getElementById('trPriceLbl').childNodes[0].textContent = isT ? '买入成交价(元)' : (act.includes('sell') ? '卖出成交价(元)' : '买入成交价(元)');
+}
+
+async function submitSetPosition() {
+  const availRaw = document.getElementById('posAvail').value;
+  try {
+    await api('/api/positions/set', {
+      method: 'POST',
+      body: JSON.stringify({
+        symbol: document.getElementById('posSym').value,
+        total_shares: Number(document.getElementById('posTotal').value),
+        avg_cost: Number(document.getElementById('posCost').value),
+        available_shares: availRaw === '' ? null : Number(availRaw),
+      }),
+    });
+    toast('底仓已保存');
+    await loadDashboard();
+  } catch (e) { toast('保存失败: ' + e.message, 5000); }
+}
+
+async function submitTrade() {
+  const act = document.getElementById('trAction').value;
+  const isT = (act === 'pos_t' || act === 'rev_t');
+  try {
+    const res = await api('/api/trades', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: act,
+        symbol: document.getElementById('trSym').value,
+        shares: Number(document.getElementById('trShares').value),
+        price: Number(document.getElementById('trPrice').value),
+        sell_price: isT ? Number(document.getElementById('trSellPrice').value) : null,
+        note: document.getElementById('trNote').value,
+      }),
+    });
+    toast(`记账成功！费用 ¥${res.fee}，本次已实现盈亏 ¥${res.realized_pnl >= 0 ? '+' : ''}${res.realized_pnl}`);
+    await loadDashboard();
+  } catch (e) { toast('记账失败: ' + e.message, 5000); }
+}
+
+function renderSeesaw() {
+  const s = STATE.seesaw_chart || {};
+  document.getElementById('seesawDate').textContent = '交易日: ' + (s.trade_date || '--');
+  const el = document.getElementById('seesawChart');
+  if (!seesawChart) seesawChart = echarts.init(el);
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const tc = dark ? '#cbd5e1' : '#334155';
+  const gc = dark ? '#1e293b' : '#e2e8f0';
+  seesawChart.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { trigger: 'axis' },
+    legend: { textStyle: { color: tc }, top: 0 },
+    grid: { left: 48, right: 20, top: 34, bottom: 28 },
+    xAxis: { type: 'category', data: s.times || [], axisLabel: { color: tc } },
+    yAxis: { type: 'value', axisLabel: { color: tc, formatter: '{value}%' }, splitLine: { lineStyle: { color: gc } } },
+    series: [
+      { name: '防守基石(银行/红利)', type: 'line', showSymbol: false, smooth: true, lineStyle: { width: 2.2, color: '#10b981' }, data: (s.series || {}).defense || [] },
+      { name: '跨资产T+0(黄金/美股)', type: 'line', showSymbol: false, smooth: true, lineStyle: { width: 2, color: '#f59e0b' }, data: (s.series || {}).cross_asset || [] },
+      { name: '科技进攻(半导体/AI)', type: 'line', showSymbol: false, smooth: true, lineStyle: { width: 2.2, color: '#38bdf8' }, data: (s.series || {}).offense || [] },
+      { name: '沪深300(基准)', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#94a3b8' }, data: (s.series || {}).benchmark || [] },
+    ],
+  });
+  seesawChart.resize();
+}
+
+async function loadCorrelation(days) {
+  try {
+    const data = await api(`/api/correlation?days=${days}`);
+    STATE.correlation = data;
+    renderCorr(data);
+    toast(`已切换至近 ${days} 个交易日相关性矩阵`);
+  } catch (e) { toast('加载相关性失败: ' + e.message); }
+}
+
+function renderCorr(c) {
+  if (!c || !c.labels) return;
+  const el = document.getElementById('corrChart');
+  if (!corrChart) corrChart = echarts.init(el);
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const tc = dark ? '#cbd5e1' : '#334155';
+  const pts = [];
+  for (let i = 0; i < c.matrix.length; i++) {
+    for (let j = 0; j < c.matrix[i].length; j++) {
+      pts.push([j, i, c.matrix[i][j]]);
+    }
+  }
+  corrChart.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { position: 'top', formatter: p => `${c.labels[p.data[1]]} vs ${c.labels[p.data[0]]}: <b>${p.data[2]}</b>` },
+    grid: { left: 105, right: 40, top: 15, bottom: 75 },
+    xAxis: { type: 'category', data: c.labels, axisLabel: { color: tc, rotate: 35, fontSize: 11 } },
+    yAxis: { type: 'category', data: c.labels, axisLabel: { color: tc, fontSize: 11 } },
+    visualMap: { min: -0.7, max: 1.0, calculable: true, orient: 'horizontal', left: 'center', bottom: 4, inRange: { color: ['#10b981', '#0ea5e9', '#1e293b', '#f59e0b', '#f43f5e'] }, textStyle: { color: tc } },
+    series: [{ type: 'heatmap', data: pts, label: { show: true, fontSize: 10, color: '#fff', formatter: p => Number(p.data[2]).toFixed(2) } }],
+  });
+  corrChart.resize();
+}
+
+async function loadBacktest(horizon) {
+  window._curBtHorizon = horizon;
+  ['6m', '1y', '3y'].forEach(h => document.getElementById('btBtn' + h).className = 'sm' + (h === horizon ? ' primary' : ''));
+  try {
+    const bt = await api(`/api/backtest?horizon=${horizon}`);
+    window._lastBt = bt;
+    btLoaded = true;
+    renderBacktest(bt);
+  } catch (e) { toast('回测失败: ' + e.message, 5000); }
+}
+
+function renderBacktest(bt) {
+  if (!bt.ok) { toast(bt.error || '回测数据不足', 5000); return; }
+  const c = bt.summary.combo, b = bt.summary.base_only, m = bt.summary.csi300, t = bt.tail_stats;
+  document.getElementById('btKpis').innerHTML = [
+    ['完整定型方案(底仓+尾盘)', `${c.total_return_pct >= 0 ? '+' : ''}${c.total_return_pct}%`, `年化 ${c.annualized_pct}% · 回撤 ${c.max_drawdown_pct}% · 夏普 ${c.sharpe}`, 'up'],
+    ['纯动态底仓(切换' + bt.switches + '次)', `${b.total_return_pct >= 0 ? '+' : ''}${b.total_return_pct}%`, `年化 ${b.annualized_pct}% · 回撤 ${b.max_drawdown_pct}% · 夏普 ${b.sharpe}`, ''],
+    ['沪深300满仓基准', `${m.total_return_pct >= 0 ? '+' : ''}${m.total_return_pct}%`, `年化 ${m.annualized_pct}% · 回撤 ${m.max_drawdown_pct}% · 夏普 ${m.sharpe}`, m.total_return_pct >= 0 ? 'up' : 'down'],
+    ['尾盘低吸子策略(20%仓)', `胜率 ${t.win_rate_pct}% (${t.trade_count}笔)`, `笔均净利 ${t.avg_net_pct >= 0 ? '+' : ''}${t.avg_net_pct}% · 盈亏比 PF ${t.profit_factor}`, 'up'],
+  ].map(([k, v, sub, cls]) => `<div class="kpi"><div class="k">${k}</div><div class="v ${cls}" style="font-size:17px;">${v}</div><div class="sub" style="margin-top:3px;">${sub}</div></div>`).join('');
+
+  const el = document.getElementById('btChart');
+  if (!btChart) btChart = echarts.init(el);
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const tc = dark ? '#cbd5e1' : '#334155';
+  const gc = dark ? '#1e293b' : '#e2e8f0';
+  btChart.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { trigger: 'axis' },
+    legend: { textStyle: { color: tc }, top: 0 },
+    grid: { left: 48, right: 20, top: 34, bottom: 28 },
+    xAxis: { type: 'category', data: bt.curves.dates, axisLabel: { color: tc } },
+    yAxis: { type: 'value', scale: true, axisLabel: { color: tc }, splitLine: { lineStyle: { color: gc } } },
+    series: [
+      { name: '完整定型方案', type: 'line', showSymbol: false, lineStyle: { width: 2.5, color: '#10b981' }, data: bt.curves.combo },
+      { name: '纯动态底仓', type: 'line', showSymbol: false, lineStyle: { width: 1.8, color: '#38bdf8' }, data: bt.curves.base_only },
+      { name: '沪深300基准', type: 'line', showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#94a3b8' }, data: bt.curves.csi300 },
+    ],
+  });
+  btChart.resize();
+
+  document.getElementById('btYearlyBody').innerHTML = (bt.yearly || []).map(y => `
+    <tr><td><b>${y.year}</b></td><td class="num">${y.days}</td><td class="num">${fmtPct(y.combo_pct)}</td><td class="num">${fmtPct(y.base_pct)}</td><td class="num">${fmtPct(y.csi300_pct)}</td></tr>`).join('');
+  document.getElementById('btTailTradesBody').innerHTML = (t.recent_trades || []).map(x => `
+    <tr><td>${x.date}</td><td>${x.exit_date}</td><td><b>${x.symbol}</b></td><td class="num">${fmtPct(x.net_pct)}</td></tr>`).join('');
+}
+
+const SETTING_KEYS = [
+  'notifier_primary','wxpusher_app_token','wxpusher_uid','pushplus_token','serverchan_key','webhook_url',
+  'max_daily_intraday_pushes','signal_cooldown_minutes','total_capital','available_cash','cash_reserve_pct',
+  'tail_buy_alloc_pct','max_lot_cost','etf_min_commission','stock_min_commission','min_edge_cost_ratio',
+  'regime_confirm_days','allow_chinext','tail_require_ma60','allow_tech_tail_when_ma60'
+];
+
+function renderSettings() {
+  const s = STATE.settings || {};
+  SETTING_KEYS.forEach(k => {
+    const el = document.getElementById('set_' + k);
+    if (!el) return;
+    el.value = typeof s[k] === 'boolean' ? String(s[k]) : (s[k] ?? '');
+  });
+}
+
+async function saveSettings() {
+  const updates = {};
+  const boolKeys = new Set(['allow_chinext', 'tail_require_ma60', 'allow_tech_tail_when_ma60']);
+  const numKeys = new Set(['max_daily_intraday_pushes','signal_cooldown_minutes','total_capital','available_cash','cash_reserve_pct','tail_buy_alloc_pct','max_lot_cost','etf_min_commission','stock_min_commission','min_edge_cost_ratio','regime_confirm_days']);
+  SETTING_KEYS.forEach(k => {
+    const el = document.getElementById('set_' + k);
+    if (!el) return;
+    if (boolKeys.has(k)) updates[k] = el.value === 'true';
+    else if (numKeys.has(k)) updates[k] = Number(el.value);
+    else updates[k] = el.value.trim();
+  });
+  try {
+    await api('/api/settings', { method: 'POST', body: JSON.stringify({ updates }) });
+    toast('设置已保存生效');
+    await loadDashboard();
+  } catch (e) { toast('保存失败: ' + e.message, 5000); }
+}
+
+async function sendTestPush() {
+  try {
+    const res = await api('/api/notify/test', { method: 'POST' });
+    toast(res.ok ? `推送成功 (${res.channel})！请查看微信` : res.message, 5000);
+  } catch (e) { toast('测试推送失败: ' + e.message, 5000); }
+}
+
+async function sendBriefNow(kind) {
+  try {
+    const res = await api('/api/notify/send_brief', { method: 'POST', body: JSON.stringify({ kind }) });
+    toast(res.ok ? `已发送至微信 (${res.channel})` : res.message, 5000);
+  } catch (e) { toast('发送失败: ' + e.message, 5000); }
+}
+
+function renderWatchlist() {
+  const wl = (STATE.watchlist || []).filter(a => a.module !== 'benchmark');
+  document.getElementById('watchlistBody').innerHTML = wl.map(a => `
+    <tr>
+      <td>${MOD_PILL[a.module] || a.module}</td>
+      <td><code>${a.symbol}</code></td>
+      <td><b>${a.name}</b></td>
+      <td>${a.asset_type.toUpperCase()}${a.is_t0 ? ' · <b style="color:var(--yellow)">T+0</b>' : ''}</td>
+      <td><input type="checkbox" ${a.enabled ? 'checked' : ''} onchange="toggleAssetField('${a.symbol}','enabled',this.checked?1:0)" /></td>
+      <td><input type="checkbox" ${a.intraday_t_enabled ? 'checked' : ''} onchange="toggleAssetField('${a.symbol}','intraday_t_enabled',this.checked?1:0)" /></td>
+      <td><input type="checkbox" ${a.tail_buy_enabled ? 'checked' : ''} onchange="toggleAssetField('${a.symbol}','tail_buy_enabled',this.checked?1:0)" /></td>
+      <td class="num">${a.t_thresh_pct}%</td>
+      <td class="sub">${a.note || ''}</td>
+    </tr>`).join('');
+}
+
+async function toggleAssetField(sym, field, val) {
+  try {
+    await api('/api/watchlist', { method: 'POST', body: JSON.stringify({ symbol: sym, [field]: val }) });
+    toast(`已更新 ${sym} 配置`);
+    await loadDashboard();
+  } catch (e) { toast('更新失败: ' + e.message); }
+}
+
+async function addCustomAsset() {
+  try {
+    await api('/api/watchlist', {
+      method: 'POST',
+      body: JSON.stringify({
+        symbol: document.getElementById('addSym').value.trim(),
+        name: document.getElementById('addName').value.trim(),
+        asset_type: document.getElementById('addType').value,
+        module: document.getElementById('addMod').value,
+        is_t0: Number(document.getElementById('addT0').value),
+        enabled: 1,
+      }),
+    });
+    toast('已添加至标的池，建议点击右上角「同步3年日线」拉取历史数据');
+    document.getElementById('addSym').value = '';
+    document.getElementById('addName').value = '';
+    await loadDashboard();
+  } catch (e) { toast('添加失败: ' + e.message, 5000); }
+}
+
+window.addEventListener('resize', () => {
+  if (seesawChart) seesawChart.resize();
+  if (corrChart) corrChart.resize();
+  if (btChart) btChart.resize();
+});
+
+loadDashboard();
+setInterval(loadDashboard, 60000);
+</script>
+</body>
+</html>
