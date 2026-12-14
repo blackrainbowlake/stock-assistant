@@ -41,7 +41,7 @@ async def lifespan(_app: FastAPI):
         engine.stop()
 
 
-app = FastAPI(title="A股多模块辅助荐股与做T平台", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Module Console", version="1.0.0", lifespan=lifespan)
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 

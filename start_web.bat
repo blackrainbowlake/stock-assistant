@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title A-Share T Assistant - http://127.0.0.1:8766
+title Multi-Module Console - http://127.0.0.1:8766
 
 rem ================================================================
 rem  A-Share Multi-Module T+0 Assistant - interactive launcher
