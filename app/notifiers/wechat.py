@@ -27,28 +27,58 @@ class BaseNotifier:
 class WxPusherNotifier(BaseNotifier):
     channel_name = "wxpusher"
 
+    @staticmethod
+    def _is_spt(token: str) -> bool:
+        return token.startswith("SPT_")
+
     def is_configured(self, settings: dict[str, Any]) -> bool:
-        return bool(str(settings.get("wxpusher_app_token") or "").strip() and str(settings.get("wxpusher_uid") or "").strip())
+        token = str(settings.get("wxpusher_app_token") or "").strip()
+        if not token:
+            return False
+        if self._is_spt(token):
+            return True
+        return bool(str(settings.get("wxpusher_uid") or "").strip())
 
     def send(self, title: str, content_md: str, settings: dict[str, Any]) -> tuple[bool, str]:
         token = str(settings.get("wxpusher_app_token") or "").strip()
-        uids_raw = str(settings.get("wxpusher_uid") or "").strip()
-        uids = [u.strip() for u in uids_raw.replace(";", ",").split(",") if u.strip()]
-        if not token or not uids:
-            return False, "WxPusher 未配置 APP_TOKEN 或 UID"
-        payload = {
-            "appToken": token,
-            "content": content_md,
-            "summary": title[:96],
-            "contentType": 3,  # 3 = Markdown
-            "uids": uids,
-        }
+        if not token:
+            return False, "WxPusher 未配置 APP_TOKEN 或 SPT"
+
+        # Auto-support WxPusher Simple Push Token (SPT_xxx) via /simple-push endpoint
+        if self._is_spt(token):
+            spts = [s.strip() for s in token.replace(";", ",").split(",") if s.strip()]
+            payload: dict[str, Any] = {
+                "content": content_md,
+                "summary": title[:96],
+                "contentType": 3,  # 3 = Markdown
+            }
+            if len(spts) == 1:
+                payload["spt"] = spts[0]
+            else:
+                payload["sptList"] = spts[:10]
+            url = "https://wxpusher.zjiecode.com/api/send/message/simple-push"
+            ok_msg = "WxPusher 极简推送(SPT)成功"
+        else:
+            uids_raw = str(settings.get("wxpusher_uid") or "").strip()
+            uids = [u.strip() for u in uids_raw.replace(";", ",").split(",") if u.strip()]
+            if not uids:
+                return False, "WxPusher 使用 AT_ 应用 Token 时必须同时配置 UID"
+            payload = {
+                "appToken": token,
+                "content": content_md,
+                "summary": title[:96],
+                "contentType": 3,  # 3 = Markdown
+                "uids": uids,
+            }
+            url = "https://wxpusher.zjiecode.com/api/send/message"
+            ok_msg = "WxPusher 推送成功"
+
         try:
-            r = requests.post("https://wxpusher.zjiecode.com/api/send/message", json=payload, timeout=12)
+            r = requests.post(url, json=payload, timeout=12)
             r.raise_for_status()
             data = r.json()
             if data.get("success") or data.get("code") == 1000:
-                return True, "WxPusher 推送成功"
+                return True, ok_msg
             return False, f"WxPusher 返回错误: {data.get('msg') or data}"
         except Exception as exc:
             return False, f"WxPusher 网络异常: {exc}"

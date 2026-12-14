@@ -203,6 +203,13 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(r2["pushed"])
         self.assertIn("冷却", r2["reason"])
 
+        # Verify WxPusherNotifier recognizes SPT_ simple-push token without requiring UID
+        from app.notifiers.wechat import WxPusherNotifier
+        wx = WxPusherNotifier()
+        self.assertTrue(wx.is_configured({"wxpusher_app_token": "SPT_dummy123", "wxpusher_uid": ""}))
+        self.assertFalse(wx.is_configured({"wxpusher_app_token": "AT_dummy123", "wxpusher_uid": ""}))
+        self.assertTrue(wx.is_configured({"wxpusher_app_token": "AT_dummy123", "wxpusher_uid": "UID_abc"}))
+
     def test_holiday_guard_skips_closed_weekdays(self) -> None:
         from app.scheduler import is_market_active_today
         stale_quotes = {"sh000300": {"trade_date": "2026-09-30"}, "sh512800": {"trade_date": "2026-09-30"}}
