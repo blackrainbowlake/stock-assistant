@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from app import db, market_radar_bridge, portfolio
+from app import db, market_radar_bridge, paper_trader, portfolio
 from app.notifiers.wechat import BaseNotifier, NotificationDispatcher
 from app.strategy import backtest, indicators, regime, signals
 
@@ -217,6 +217,171 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(bt["ok"])
         self.assertGreater(bt["trading_days"], 80)
         self.assertIn("combo", bt["summary"])
+
+    def test_paper_isolation_and_initial_build(self) -> None:
+        # Put a manual real holding + real token to guarantee 100% isolation
+        portfolio.set_position_manual("sh512800", total_shares=500, avg_cost=0.95, available_shares=500, db_path=self.db_path)
+        db.update_settings({"available_cash": 12345.0, "wxpusher_app_token": "AT_KEEP_SECRET"}, db_path=self.db_path)
+
+        wl = db.get_watchlist(enabled_only=True, db_path=self.db_path)
+        quotes = {}
+        for a in wl:
+            px = 4000.0 if a["symbol"] == "sh000300" else (1.20 if a["asset_type"] == "etf" else 8.0)
+            bars = _make_bars(px, 90, 0.0005, start_date="2026-06-01")
+            db.upsert_daily_bars(a["symbol"], bars, db_path=self.db_path)
+            c = bars[-1]["close"]
+            quotes[a["symbol"]] = {
+                "symbol": a["symbol"], "name": a["name"], "price": c, "prev_close": c,
+                "open": c, "high": round(c * 1.01, 4), "low": round(c * 0.99, 4),
+                "pct_chg": 0.0, "amp_pct": 2.0, "vwap_est": c, "trade_date": "2026-12-14", "ts": "10:00:00",
+            }
+
+        tl = {"layers": {"environment": {"light": "green"}, "structure": {"light": "yellow"}, "volatility": {"light": "green"}}}
+        res = paper_trader.step_paper_trading(
+            quotes=quotes, intraday_curves={}, three_layers=tl, breadth_pct=60.0,
+            now_dt=datetime(2026, 12, 14, 10, 0, 0), force_bootstrap=True, db_path=self.db_path,
+        )
+        self.assertTrue(res["ok"])
+        self.assertGreater(res["executed_count"], 0)
+
+        # Paper account built holdings and respected ~30% cash reserve
+        ov = paper_trader.build_paper_overview(quotes=quotes, three_layers=tl, db_path=self.db_path)
+        self.assertGreater(len(ov["holdings"]), 0)
+        self.assertGreaterEqual(ov["account"]["cash_pct"], 28.0)
+        self.assertEqual(len(ov["nav_history"]["dates"]), 1)
+
+        # Real manual portfolio and settings remain 100% untouched
+        real_pos = portfolio.get_positions_map(today="2026-12-14", db_path=self.db_path)
+        self.assertEqual(real_pos["sh512800"]["total_shares"], 500)
+        real_cfg = db.get_settings(db_path=self.db_path)
+        self.assertEqual(real_cfg["available_cash"], 12345.0)
+        self.assertEqual(real_cfg["wxpusher_app_token"], "AT_KEEP_SECRET")
+
+    def test_paper_intraday_pos_t_two_leg_and_tail_separate_exit(self) -> None:
+        paper_trader.ensure_paper_account(db_path=self.db_path)
+        db.update_settings({"etf_min_commission": 0.0}, db_path=self.db_path)
+        bars_up = _make_bars(1.10, 80, 0.002, start_date="2026-06-01")
+        db.upsert_daily_bars("sh000300", _make_bars(4000.0, 80, 0.001, start_date="2026-06-01"), db_path=self.db_path)
+        db.upsert_daily_bars("sh512890", bars_up, db_path=self.db_path)
+        db.upsert_daily_bars("sh512800", bars_up, db_path=self.db_path)
+        last_c = bars_up[-1]["close"]
+
+        # Seed yesterday's base positions directly into paper_positions (prevents initial rebalance)
+        with db.get_conn(self.db_path) as conn:
+            for sym in ("sh512890", "sh512800"):
+                conn.execute(
+                    """
+                    INSERT INTO paper_positions(
+                        symbol, total_shares, available_shares, avg_cost, t_profit_cum,
+                        today_t_done, today_t_date, updated_at
+                    ) VALUES (?, 5000, 5000, ?, 0.0, 0, '', '2026-12-11 15:00:00')
+                    """,
+                    (sym, last_c),
+                )
+            conn.execute("UPDATE paper_account SET cash = 40000.0, last_rebalance_date = '2026-12-14', last_regime_tilt = 'offensive' WHERE id = 1")
+
+        tl = {"layers": {"environment": {"light": "green"}, "structure": {"light": "green"}, "volatility": {"light": "green"}}}
+        vwap = round(last_c * 1.002, 4)
+        dip_px = round(vwap * 0.991, 4)
+
+        # 1) Morning VWAP dip -> opens pos_t_buy leg
+        q_dip = {
+            "sh000300": {"symbol": "sh000300", "name": "沪深300", "price": 4300.0, "prev_close": 4300.0, "open": 4300.0, "high": 4310.0, "low": 4290.0, "pct_chg": 0.0, "amp_pct": 0.5, "vwap_est": 4300.0, "trade_date": "2026-12-14", "ts": "10:30:00"},
+            "sh512890": {"symbol": "sh512890", "name": "红利低波ETF", "price": dip_px, "prev_close": last_c, "open": last_c, "high": vwap, "low": round(dip_px * 0.998, 4), "pct_chg": round((dip_px - last_c) / last_c * 100.0, 2), "amp_pct": 1.3, "vwap_est": vwap, "trade_date": "2026-12-14", "ts": "10:30:00"},
+            "sh512800": {"symbol": "sh512800", "name": "银行ETF", "price": last_c, "prev_close": last_c, "open": last_c, "high": last_c, "low": last_c, "pct_chg": 0.0, "amp_pct": 0.2, "vwap_est": last_c, "trade_date": "2026-12-14", "ts": "10:30:00"},
+        }
+        r1 = paper_trader.step_paper_trading(quotes=q_dip, intraday_curves={}, three_layers=tl, breadth_pct=60.0, now_dt=datetime(2026, 12, 14, 10, 30, 0), db_path=self.db_path)
+        self.assertTrue(any(t["action"] == "pos_t_buy" and t["symbol"] == "sh512890" for t in r1["executed"]))
+        p_mid = paper_trader.get_paper_positions_map(today="2026-12-14", db_path=self.db_path)["sh512890"]
+        self.assertGreater(p_mid["open_t_shares"], 0)
+        self.assertGreater(p_mid["total_shares"], 5000)
+
+        # 2) Afternoon rebound hits VWAP target -> closes pos_t_sell and dilutes base cost!
+        q_reb = dict(q_dip)
+        q_reb["sh512890"] = {**q_dip["sh512890"], "price": round(vwap * 1.002, 4), "ts": "13:30:00"}
+        r2 = paper_trader.step_paper_trading(quotes=q_reb, intraday_curves={}, three_layers=tl, breadth_pct=60.0, now_dt=datetime(2026, 12, 14, 13, 30, 0), db_path=self.db_path)
+        sell_legs = [t for t in r2["executed"] if t["action"] == "pos_t_sell" and t["symbol"] == "sh512890"]
+        self.assertEqual(len(sell_legs), 1)
+        self.assertGreater(sell_legs[0]["realized_pnl"], 0.0)
+        p_after_t = paper_trader.get_paper_positions_map(today="2026-12-14", db_path=self.db_path)["sh512890"]
+        self.assertEqual(p_after_t["total_shares"], 5000)
+        self.assertEqual(p_after_t["open_t_shares"], 0)
+        self.assertEqual(p_after_t["today_t_done"], 1)
+        self.assertLess(p_after_t["avg_cost"], last_c)
+
+        # 3) Tail window sharp dip (-2.0%) on sh512800 -> tail_buy adds dedicated tail_shares on top of 5000 base
+        tail_px = round(last_c * 0.980, 4)
+        q_tail = dict(q_reb)
+        q_tail["sh512800"] = {
+            **q_reb["sh512800"], "price": tail_px, "high": round(last_c * 1.002, 4),
+            "low": round(last_c * 0.974, 4), "pct_chg": -2.0, "amp_pct": 2.8, "ts": "14:42:00",
+        }
+        r3 = paper_trader.step_paper_trading(quotes=q_tail, intraday_curves={}, three_layers=tl, breadth_pct=55.0, now_dt=datetime(2026, 12, 14, 14, 42, 0), db_path=self.db_path)
+        self.assertTrue(any(t["action"] == "tail_buy" and t["symbol"] == "sh512800" for t in r3["executed"]))
+        p_tail = paper_trader.get_paper_positions_map(today="2026-12-14", db_path=self.db_path)["sh512800"]
+        added_tail = p_tail["tail_shares"]
+        self.assertGreater(added_tail, 0)
+        self.assertEqual(p_tail["total_shares"], 5000 + added_tail)
+
+        # 4) Next trading day hits TP (+1.5%) -> tail_sell exits ONLY tail_shares, keeping 5000 base shares intact!
+        tp_hit = round(tail_px * 1.015, 4)
+        q_next = dict(q_tail)
+        q_next["sh512800"] = {**q_tail["sh512800"], "price": tp_hit, "prev_close": tail_px, "pct_chg": 1.5, "trade_date": "2026-12-15", "ts": "10:15:00"}
+        q_next["sh000300"] = {**q_tail["sh000300"], "trade_date": "2026-12-15", "ts": "10:15:00"}
+        q_next["sh512890"] = {**q_tail["sh512890"], "trade_date": "2026-12-15", "ts": "10:15:00"}
+        with db.get_conn(self.db_path) as conn:
+            conn.execute("UPDATE paper_account SET last_rebalance_date = '2026-12-15' WHERE id = 1")
+        r4 = paper_trader.step_paper_trading(quotes=q_next, intraday_curves={}, three_layers=tl, breadth_pct=55.0, now_dt=datetime(2026, 12, 15, 10, 15, 0), db_path=self.db_path)
+        tail_exits = [t for t in r4["executed"] if t["action"] == "tail_sell" and t["symbol"] == "sh512800"]
+        self.assertEqual(len(tail_exits), 1)
+        self.assertEqual(tail_exits[0]["shares"], added_tail)
+        self.assertGreater(tail_exits[0]["realized_pnl"], 0.0)
+        p_final = paper_trader.get_paper_positions_map(today="2026-12-15", db_path=self.db_path)["sh512800"]
+        self.assertEqual(p_final["total_shares"], 5000)
+        self.assertEqual(p_final["tail_shares"], 0)
+
+    def test_paper_guardrailed_optimizer_rollback_and_sync(self) -> None:
+        paper_trader.ensure_paper_account(db_path=self.db_path)
+        db.update_settings({"available_cash": 9999.0, "wxpusher_app_token": "AT_DO_NOT_TOUCH"}, db_path=self.db_path)
+        for sym, step in [("sh000300", 0.0005), ("sh512800", 0.0009), ("sh512890", 0.0008), ("sh518880", 0.0007), ("sh512480", 0.0011)]:
+            db.upsert_daily_bars(sym, _make_bars(10.0, 260, step, start_date="2025-06-01"), db_path=self.db_path)
+
+        # Inject 5 losing live intraday_t closed trades -> optimizer should tighten t_thresh_scale by +0.1
+        with db.get_conn(self.db_path) as conn:
+            for idx in range(5):
+                conn.execute(
+                    """
+                    INSERT INTO paper_trades(
+                        trade_date, created_at, symbol, name, strategy_tag, action,
+                        shares, price, ref_price, fee, realized_pnl, pnl_pct, strategy_version, reason
+                    ) VALUES ('2026-12-14', '2026-12-14 14:45:00', 'sh512890', '红利低波ETF',
+                              'intraday_t', 'pos_t_sell', 1000, 1.19, 1.20, 2.0, -12.0, -1.0, 1, 'test_loss')
+                    """
+                )
+
+        res = paper_trader.run_guardrailed_optimization(trigger="manual", db_path=self.db_path)
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["changed"])
+        self.assertEqual(res["param_key"], "t_thresh_scale")
+        self.assertEqual(res["old_value"], 1.0)
+        self.assertEqual(res["new_value"], 1.1)
+        self.assertEqual(res["to_version"], 2)
+
+        # Rollback restores previous snapshot cleanly
+        with db.get_conn(self.db_path) as conn:
+            log_id = conn.execute("SELECT id FROM paper_opt_logs ORDER BY id DESC LIMIT 1").fetchone()["id"]
+        rb = paper_trader.rollback_paper_version(log_id=log_id, db_path=self.db_path)
+        self.assertEqual(rb["params"]["t_thresh_scale"], 1.0)
+        self.assertEqual(rb["to_version"], 3)
+
+        # Sync to main copies only strategy params, preserving real cash & WeChat tokens
+        sync_res = paper_trader.sync_paper_params_to_main(db_path=self.db_path)
+        self.assertTrue(sync_res["ok"])
+        self.assertIn("cash_reserve_pct", sync_res["synced_keys"])
+        self.assertNotIn("t_thresh_scale", sync_res["synced_keys"])
+        cfg_after = db.get_settings(db_path=self.db_path)
+        self.assertEqual(cfg_after["available_cash"], 9999.0)
+        self.assertEqual(cfg_after["wxpusher_app_token"], "AT_DO_NOT_TOUCH")
 
 
 if __name__ == "__main__":

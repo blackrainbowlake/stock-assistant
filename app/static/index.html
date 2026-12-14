@@ -102,6 +102,14 @@
   .guide-box ol { margin: 6px 0 0; padding-left: 18px; }
   .guide-box li { margin-bottom: 3px; }
   .mb12 { margin-bottom: 12px; }
+  .diag-item { border-left: 3px solid var(--green); background: var(--surface2); border-radius: 7px; padding: 8px 11px; margin-bottom: 8px; }
+  .diag-item.warn { border-left-color: var(--yellow); }
+  .diag-item.high { border-left-color: var(--red); }
+  .diag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 12px; margin-bottom: 3px; }
+  .diag-body { font-size: 11px; color: var(--muted); line-height: 1.5; }
+  .diag-hint { font-size: 11px; color: var(--accent); margin-top: 3px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 </style>
 </head>
 <body>
@@ -130,6 +138,7 @@
     <button class="tab" data-tab="seesaw" onclick="switchTab('seesaw')">跷跷板与相关性</button>
     <button class="tab" data-tab="portfolio" onclick="switchTab('portfolio')">持仓与做T账本</button>
     <button class="tab" data-tab="backtest" onclick="switchTab('backtest')">3年回测验证</button>
+    <button class="tab" data-tab="paper" onclick="switchTab('paper')">模拟盘与策略演化</button>
     <button class="tab" data-tab="settings" onclick="switchTab('settings')">标的池与微信设置</button>
   </div>
 
@@ -304,7 +313,139 @@
     </div>
   </div>
 
-  <!-- TAB 5: Settings & Watchlist -->
+  <!-- TAB 5: Isolated Auto Paper Trading & Guardrailed Strategy Evolution -->
+  <div id="tab-paper" class="pane">
+    <div class="card mb12">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <b style="font-size:14px;">独立模拟盘 · 护栏内小步自优化</b>
+          <span id="paperAutoBadge" class="badge">加载中...</span>
+          <span id="paperOptBadge" class="badge">盘后优化: --</span>
+          <span id="paperVerBadge" class="badge">v1</span>
+          <span id="paperTiltBadge" class="badge">--</span>
+        </div>
+        <div class="toolbar-group">
+          <button class="primary sm" id="btnPaperStep" onclick="paperStepNow()">立即执行一轮</button>
+          <button class="success sm" id="btnPaperOpt" onclick="paperOptimizeNow()">运行护栏优化</button>
+          <button class="sm" id="btnPaperToggleAuto" onclick="togglePaperAuto()">暂停自动盘</button>
+          <button class="sm" id="btnPaperToggleOpt" onclick="togglePaperOpt()">关闭盘后优化</button>
+          <button class="sm" onclick="paperSyncToMain()">同步参数到主策略</button>
+          <button class="sm" onclick="paperReset()">重置模拟盘</button>
+        </div>
+      </div>
+      <div class="sub" id="paperOutlook" style="margin-top:8px;">正在加载模拟盘状态与双周期诊断...</div>
+    </div>
+
+    <div class="grid-5 mb12" id="paperKpis"></div>
+
+    <div class="grid-2 mb12">
+      <div class="card">
+        <div class="section-title">
+          <span>当前策略优势（双周期 + 实测数据支撑）</span>
+          <span class="sub">完全独立于实盘账本</span>
+        </div>
+        <div id="paperStrengths"><div class="muted">加载中...</div></div>
+      </div>
+      <div class="card">
+        <div class="section-title">
+          <span>当前策略短板与护栏改进方向</span>
+          <span class="sub">单次最多微调 1 项参数 1 小步 · 不劣化回撤</span>
+        </div>
+        <div id="paperWeaknesses"><div class="muted">加载中...</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2 mb12">
+      <div class="card">
+        <div class="section-title">
+          <span>模拟盘净值走势 vs 基准</span>
+          <span class="sub" id="paperNavSub">含 2 bps 滑点与实时佣金/印花税</span>
+        </div>
+        <div id="paperNavChart" class="chart-box"></div>
+      </div>
+      <div class="card">
+        <div class="section-title">
+          <span>子策略实测归因（按真实成交闭环统计）</span>
+          <span class="sub">拆解收益来源与费用磨损</span>
+        </div>
+        <div class="tbl-wrap" style="max-height:340px;">
+          <table>
+            <thead>
+              <tr>
+                <th>子策略</th><th class="num">委托笔数</th><th class="num">闭环笔数</th>
+                <th class="num">胜率</th><th class="num">盈亏比</th><th class="num">已实现盈亏</th><th class="num">累计费用</th>
+              </tr>
+            </thead>
+            <tbody id="paperSubStatsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2 mb12">
+      <div class="card">
+        <div class="section-title">
+          <span>受控参数护栏表（模拟盘专属）</span>
+          <span class="sub">盘中锁死不乱改 · 收盘后安全边界内微调</span>
+        </div>
+        <div class="tbl-wrap" style="max-height:320px;">
+          <table>
+            <thead>
+              <tr><th>参数</th><th class="num">当前值</th><th class="num">原版v1</th><th class="num">护栏范围 / 步长</th><th>可同步主策略</th></tr>
+            </thead>
+            <tbody id="paperParamsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">
+          <span>版本演化与护栏优化日志</span>
+          <span class="sub">支持一键回滚至任意历史版本</span>
+        </div>
+        <div id="paperOptLogsBox" style="max-height:320px;overflow-y:auto;"><div class="muted">暂无优化记录</div></div>
+      </div>
+    </div>
+
+    <div class="card mb12">
+      <div class="section-title">
+        <span>模拟盘当前持仓（与实盘账本完全隔离）</span>
+        <span class="sub">自动遵守 T+1 可卖校验，底仓 / 日内正T / 尾盘仓分腿追踪</span>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>模块</th><th>标的</th><th class="num">总股数 / 可卖</th><th class="num">成本 / 现价</th>
+              <th class="num">市值(元)</th><th class="num">实配 / 目标</th><th class="num">浮动盈亏</th>
+              <th class="num">累计T增厚</th><th>活动子腿状态</th>
+            </tr>
+          </thead>
+          <tbody id="paperHoldingsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>模拟盘自动操作流水（最近 40 笔）</span>
+        <span class="sub">全部自动成交均记录当时策略版本、滑点成交价与触发原因</span>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th><th>版本</th><th>子策略</th><th>标的</th><th>动作</th>
+              <th class="num">股数</th><th class="num">成交价</th><th class="num">费用</th>
+              <th class="num">已实现盈亏</th><th>执行理由</th>
+            </tr>
+          </thead>
+          <tbody id="paperTradesBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 6: Settings & Watchlist -->
   <div id="tab-settings" class="pane">
     <div class="grid-2 mb12">
       <div class="card">
@@ -398,8 +539,10 @@
 
 <script>
 let STATE = null;
-let seesawChart = null, corrChart = null, btChart = null;
-let btLoaded = false;
+let PAPER_STATE = null;
+let ACTIVE_TAB = 'overview';
+let seesawChart = null, corrChart = null, btChart = null, paperNavChart = null;
+let btLoaded = false, paperLoaded = false;
 
 const PHASE_MAP = {
   premarket: ['盘前准备', 'warn'],
@@ -437,14 +580,17 @@ function toggleTheme() {
   html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   if (STATE) { renderSeesaw(); renderCorr(STATE.correlation); }
   if (window._lastBt) renderBacktest(window._lastBt);
+  if (PAPER_STATE) renderPaperNavChart();
 }
 
 function switchTab(name) {
+  ACTIVE_TAB = name;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   setTimeout(() => {
     if (name === 'seesaw') { renderSeesaw(); renderCorr(STATE.correlation); }
     if (name === 'backtest') { if (!btLoaded) loadBacktest('3y'); else if (btChart) btChart.resize(); }
+    if (name === 'paper') { if (!paperLoaded) loadPaperOverview(); else if (paperNavChart) paperNavChart.resize(); }
   }, 60);
 }
 
@@ -949,10 +1095,299 @@ window.addEventListener('resize', () => {
   if (seesawChart) seesawChart.resize();
   if (corrChart) corrChart.resize();
   if (btChart) btChart.resize();
+  if (paperNavChart) paperNavChart.resize();
 });
 
-loadDashboard();
-setInterval(loadDashboard, 60000);
+// ---------------------------------------------------------------------------
+// Isolated Paper Trading & Guardrailed Strategy Evolution UI
+// ---------------------------------------------------------------------------
+const PAPER_TAG_CN = { base_rebalance: '动态底仓', intraday_t: '日内正T', tail_buy: '尾盘低吸' };
+const PAPER_ACT_CN = {
+  buy: '底仓买入', sell: '底仓减仓', pos_t_buy: '正T低吸', pos_t_sell: '正T高抛',
+  tail_buy: '尾盘买入', tail_sell: '尾盘退出',
+};
+const OPT_ACT_CN = {
+  auto_tune: '盘后自动微调', manual_tune: '手动护栏优化', hold_steady: '保持稳态',
+  rollback: '版本回滚', sync_to_main: '同步至主策略',
+};
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+async function loadPaperOverview(silent = false) {
+  try {
+    PAPER_STATE = await api('/api/paper/overview');
+    paperLoaded = true;
+    renderPaperOverview();
+  } catch (e) {
+    if (!silent) toast('加载模拟盘失败: ' + e.message, 5000);
+  }
+}
+
+function renderPaperOverview() {
+  if (!PAPER_STATE) return;
+  const a = PAPER_STATE.account || {};
+  const ev = PAPER_STATE.evaluation || {};
+  const bv = PAPER_STATE.baseline_evaluation || {};
+  const diag = PAPER_STATE.diagnosis || {};
+
+  const autoB = document.getElementById('paperAutoBadge');
+  autoB.textContent = a.enabled ? '自动模拟盘: 运行中' : '自动模拟盘: 已暂停';
+  autoB.className = 'badge ' + (a.enabled ? 'live' : 'warn');
+  const optB = document.getElementById('paperOptBadge');
+  optB.textContent = a.auto_optimize ? '盘后护栏优化: 开启' : '盘后护栏优化: 关闭';
+  optB.className = 'badge ' + (a.auto_optimize ? 'live' : '');
+  document.getElementById('paperVerBadge').textContent = `策略版本 v${a.strategy_version || 1}`;
+  document.getElementById('paperTiltBadge').textContent = a.tilt_mode === 'offensive' ? '当前基调: 进攻倾斜' : '当前基调: 防守倾斜';
+  document.getElementById('btnPaperToggleAuto').textContent = a.enabled ? '暂停自动盘' : '恢复自动盘';
+  document.getElementById('btnPaperToggleOpt').textContent = a.auto_optimize ? '关闭盘后优化' : '开启盘后优化';
+  document.getElementById('paperOutlook').textContent = diag.outlook || '';
+
+  const stabDelta = (ev.ok && bv.ok) ? (ev.stability_score - bv.stability_score) : 0;
+  document.getElementById('paperKpis').innerHTML = [
+    [
+      '模拟盘总权益',
+      `¥${Number(a.total_equity || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      `累计 ${a.total_return_pct >= 0 ? '+' : ''}${Number(a.total_return_pct || 0).toFixed(2)}% · 超额 ${a.excess_return_pct >= 0 ? '+' : ''}${Number(a.excess_return_pct || 0).toFixed(2)}%`,
+      (a.total_return_pct || 0) >= 0 ? 'up' : 'down',
+    ],
+    [
+      '仓位 / 可用现金',
+      `${Number(a.invested_pct || 0).toFixed(1)}% 持仓`,
+      `现金 ¥${Number(a.cash || 0).toLocaleString('zh-CN', { maximumFractionDigits: 0 })} (${Number(a.cash_pct || 0).toFixed(1)}%)`,
+      '',
+    ],
+    [
+      '实测回撤 / 费用磨损',
+      `${Number(a.live_max_dd_pct || 0).toFixed(2)}%`,
+      `累计滑点+费用 ¥${Number(a.total_fees || 0).toFixed(2)} · 已运行 ${a.trading_days || 0} 天`,
+      (a.live_max_dd_pct || 0) <= -5 ? 'down' : '',
+    ],
+    [
+      `护栏稳定分 (v${a.strategy_version || 1})`,
+      ev.ok ? `${Number(ev.stability_score).toFixed(1)}` : '--',
+      ev.ok ? `3年夏普 ${ev.sharpe_3y} · 回撤 ${ev.max_dd_3y}% (${stabDelta >= 0 ? '+' : ''}${stabDelta.toFixed(1)} vs v1)` : '待同步历史日线',
+      stabDelta >= 0 ? 'up' : 'down',
+    ],
+    [
+      '盈亏构成',
+      `¥${((a.unrealized_pnl || 0) + (a.realized_pnl || 0)) >= 0 ? '+' : ''}${Number((a.unrealized_pnl || 0) + (a.realized_pnl || 0)).toFixed(2)}`,
+      `已实现 ¥${Number(a.realized_pnl || 0).toFixed(1)} · 浮盈 ¥${Number(a.unrealized_pnl || 0).toFixed(1)} · T增厚 ¥${Number(a.total_t_profit || 0).toFixed(1)}`,
+      ((a.unrealized_pnl || 0) + (a.realized_pnl || 0)) >= 0 ? 'up' : 'down',
+    ],
+  ].map(([k, v, sub, cls]) => `<div class="kpi"><div class="k">${k}</div><div class="v ${cls}" style="font-size:17px;">${v}</div><div class="sub" style="margin-top:3px;">${sub}</div></div>`).join('');
+
+  // Strengths & Weaknesses
+  const strs = diag.strengths || [];
+  document.getElementById('paperStrengths').innerHTML = strs.length ? strs.map(s => `
+    <div class="diag-item">
+      <div class="diag-head"><span>${escHtml(s.title)}</span><span class="pill ok">${escHtml(s.tag || '优势')}</span></div>
+      <div class="diag-body">${escHtml(s.evidence)}</div>
+    </div>`).join('') : '<div class="muted">暂无评估数据，请先同步历史日线。</div>';
+
+  const wks = diag.weaknesses || [];
+  document.getElementById('paperWeaknesses').innerHTML = wks.length ? wks.map(w => `
+    <div class="diag-item ${w.severity === 'high' ? 'high' : 'warn'}">
+      <div class="diag-head"><span>${escHtml(w.title)}</span><span class="pill ${w.severity === 'high' ? 'no' : 'cross'}">${w.severity === 'high' ? '重点关注' : '持续观察'}</span></div>
+      <div class="diag-body">${escHtml(w.evidence)}</div>
+      ${w.action_hint ? `<div class="diag-hint">护栏应对：${escHtml(w.action_hint)}</div>` : ''}
+    </div>`).join('') : '<div class="muted">当前未检测到明显短板。</div>';
+
+  // Sub-strategy attribution table
+  const ss = PAPER_STATE.sub_stats || {};
+  document.getElementById('paperSubStatsBody').innerHTML = ['base_rebalance', 'intraday_t', 'tail_buy'].map(k => {
+    const r = ss[k] || {};
+    const wr = r.win_rate_pct === null || r.win_rate_pct === undefined ? '--' : `${r.win_rate_pct}%`;
+    const pf = r.profit_factor === null || r.profit_factor === undefined ? '--' : r.profit_factor;
+    const pnl = Number(r.realized_pnl || 0);
+    return `<tr>
+      <td><b>${PAPER_TAG_CN[k] || k}</b></td>
+      <td class="num">${r.total_orders || 0}</td>
+      <td class="num">${r.closed_trades || 0}</td>
+      <td class="num">${wr}</td>
+      <td class="num">${pf}</td>
+      <td class="num ${pnl > 0 ? 'up' : (pnl < 0 ? 'down' : '')}">¥${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}</td>
+      <td class="num muted">¥${Number(r.total_fee || 0).toFixed(2)}</td>
+    </tr>`;
+  }).join('');
+
+  // Guardrail parameter table
+  document.getElementById('paperParamsBody').innerHTML = (PAPER_STATE.params || []).map(p => `
+    <tr>
+      <td><b>${escHtml(p.label)}</b><div class="sub">${escHtml(p.desc)}</div></td>
+      <td class="num"><b style="color:${p.changed ? 'var(--accent)' : 'var(--text)'}">${p.current}</b></td>
+      <td class="num muted">${p.baseline}</td>
+      <td class="num sub">[${p.min}, ${p.max}] / 步长 ${p.step}</td>
+      <td>${p.sync_main ? '<span class="pill ok">可同步</span>' : '<span class="pill cross">仅模拟盘</span>'}</td>
+    </tr>`).join('');
+
+  // Optimization logs
+  const logs = PAPER_STATE.opt_logs || [];
+  document.getElementById('paperOptLogsBox').innerHTML = logs.length ? logs.map(l => {
+    const actLbl = OPT_ACT_CN[l.action] || l.action;
+    const canRollback = l.action === 'auto_tune' || l.action === 'manual_tune';
+    return `<div class="diag-item ${l.action === 'hold_steady' ? '' : 'warn'}" style="margin-bottom:8px;">
+      <div class="diag-head">
+        <span>${escHtml(l.created_at)} · <span class="pill off">${escHtml(actLbl)}</span> v${l.from_version} → v${l.to_version}</span>
+        ${canRollback ? `<button class="sm" onclick="paperRollback(${l.id})">回滚至此版前</button>` : ''}
+      </div>
+      <div class="diag-body">${escHtml(l.rationale)}</div>
+    </div>`;
+  }).join('') : '<div class="muted">尚未运行护栏优化，可点击上方「运行护栏优化」立即检验一轮，或等待每日 15:15 收盘后自动执行。</div>';
+
+  // Holdings table
+  const hs = PAPER_STATE.holdings || [];
+  document.getElementById('paperHoldingsBody').innerHTML = hs.length ? hs.map(h => {
+    const legTags = [];
+    if (h.open_t_shares > 0) legTags.push(`<span class="pill ok">正T在途 ${h.open_t_shares}股 (买${h.open_t_buy_price} / 目标${h.open_t_target_price})</span>`);
+    if (h.tail_shares > 0) legTags.push(`<span class="pill cross">尾盘仓 ${h.tail_shares}股 (盈${h.tail_tp_price}/损${h.tail_sl_price})</span>`);
+    return `<tr>
+      <td>${MOD_PILL[h.module] || h.module}</td>
+      <td><b>${escHtml(h.name)}</b> <span class="sub">${escHtml(h.symbol)}</span></td>
+      <td class="num">${h.total_shares} / <b>${h.available_shares}</b></td>
+      <td class="num">${h.avg_cost} / <b>${h.cur_price}</b></td>
+      <td class="num">¥${Number(h.market_value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+      <td class="num">${h.actual_weight_pct}% / ${h.target_weight_pct}%</td>
+      <td class="num ${h.unrealized_pnl >= 0 ? 'up' : 'down'}">¥${h.unrealized_pnl >= 0 ? '+' : ''}${h.unrealized_pnl} (${fmtPct(h.unrealized_pnl_pct)})</td>
+      <td class="num ${h.t_profit_cum >= 0 ? 'up' : 'down'}">¥${h.t_profit_cum >= 0 ? '+' : ''}${h.t_profit_cum}</td>
+      <td>${legTags.length ? legTags.join(' ') : '<span class="sub">常规底仓</span>'}</td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="9" class="muted" style="text-align:center;padding:18px;">模拟盘尚未建仓，可点击上方「立即执行一轮」按当前四模块目标自动建仓，或等待交易时段自动执行。</td></tr>';
+
+  // Trades table
+  const trs = PAPER_STATE.trades || [];
+  document.getElementById('paperTradesBody').innerHTML = trs.length ? trs.map(t => {
+    const hasPnl = t.pnl_pct !== null && t.pnl_pct !== undefined;
+    const pnlStr = hasPnl ? `¥${t.realized_pnl >= 0 ? '+' : ''}${Number(t.realized_pnl).toFixed(2)} (${fmtPct(t.pnl_pct)})` : '<span class="sub">--</span>';
+    return `<tr>
+      <td class="sub">${escHtml(t.created_at)}</td>
+      <td><span class="pill off">v${t.strategy_version}</span></td>
+      <td>${PAPER_TAG_CN[t.strategy_tag] || t.strategy_tag}</td>
+      <td><b>${escHtml(t.name || t.symbol)}</b> <span class="sub">${escHtml(t.symbol)}</span></td>
+      <td>${PAPER_ACT_CN[t.action] || t.action}</td>
+      <td class="num">${t.shares}</td>
+      <td class="num">${t.price}</td>
+      <td class="num muted">¥${Number(t.fee).toFixed(2)}</td>
+      <td class="num">${pnlStr}</td>
+      <td class="sub">${escHtml(t.reason)}</td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="10" class="muted" style="text-align:center;padding:16px;">暂无模拟盘自动成交流水</td></tr>';
+
+  renderPaperNavChart();
+}
+
+function renderPaperNavChart() {
+  const el = document.getElementById('paperNavChart');
+  if (!el || !PAPER_STATE) return;
+  if (!paperNavChart) paperNavChart = echarts.init(el);
+  const nh = PAPER_STATE.nav_history || {};
+  const dates = (nh.dates && nh.dates.length) ? nh.dates : ['初始起点'];
+  const pNav = (nh.paper_nav && nh.paper_nav.length) ? nh.paper_nav : [1.0];
+  const bNav = (nh.benchmark_nav && nh.benchmark_nav.length) ? nh.benchmark_nav : [1.0];
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const tc = dark ? '#cbd5e1' : '#334155';
+  const gc = dark ? '#1e293b' : '#e2e8f0';
+  paperNavChart.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { trigger: 'axis' },
+    legend: { textStyle: { color: tc }, top: 0 },
+    grid: { left: 48, right: 20, top: 34, bottom: 28 },
+    xAxis: { type: 'category', data: dates, axisLabel: { color: tc } },
+    yAxis: { type: 'value', scale: true, axisLabel: { color: tc }, splitLine: { lineStyle: { color: gc } } },
+    series: [
+      { name: '模拟盘净值', type: 'line', smooth: true, symbolSize: 6, lineStyle: { width: 2.5, color: '#10b981' }, itemStyle: { color: '#10b981' }, data: pNav },
+      { name: '基准净值(沪深300)', type: 'line', smooth: true, symbolSize: 5, lineStyle: { width: 1.5, type: 'dashed', color: '#94a3b8' }, itemStyle: { color: '#94a3b8' }, data: bNav },
+    ],
+  });
+  paperNavChart.resize();
+}
+
+async function paperStepNow() {
+  const btn = document.getElementById('btnPaperStep');
+  btn.disabled = true; btn.textContent = '执行中...';
+  try {
+    const res = await api('/api/paper/step', { method: 'POST' });
+    toast(`模拟盘执行完成：本轮自动成交 ${res.executed_count || 0} 笔`, 4000);
+    await loadPaperOverview();
+  } catch (e) { toast('执行失败: ' + e.message, 5000); }
+  finally { btn.disabled = false; btn.textContent = '立即执行一轮'; }
+}
+
+async function paperOptimizeNow() {
+  const btn = document.getElementById('btnPaperOpt');
+  btn.disabled = true; btn.textContent = '双周期校验中...';
+  try {
+    const res = await api('/api/paper/optimize', { method: 'POST' });
+    toast(res.changed ? `护栏优化生效：v${res.from_version} → v${res.to_version}` : '已检验：保持当前稳态参数更优', 4500);
+    await loadPaperOverview();
+  } catch (e) { toast('优化失败: ' + e.message, 5000); }
+  finally { btn.disabled = false; btn.textContent = '运行护栏优化'; }
+}
+
+async function togglePaperAuto() {
+  if (!PAPER_STATE) return;
+  const next = !PAPER_STATE.account.enabled;
+  try {
+    await api('/api/paper/config', { method: 'POST', body: JSON.stringify({ enabled: next }) });
+    toast(next ? '已开启模拟盘自动运行' : '已暂停模拟盘自动运行');
+    await loadPaperOverview();
+  } catch (e) { toast('切换失败: ' + e.message, 4000); }
+}
+
+async function togglePaperOpt() {
+  if (!PAPER_STATE) return;
+  const next = !PAPER_STATE.account.auto_optimize;
+  try {
+    await api('/api/paper/config', { method: 'POST', body: JSON.stringify({ auto_optimize: next }) });
+    toast(next ? '已开启每日收盘后护栏自动优化' : '已关闭盘后自动优化（仍可手动运行）');
+    await loadPaperOverview();
+  } catch (e) { toast('切换失败: ' + e.message, 4000); }
+}
+
+async function paperRollback(logId) {
+  if (!confirm(`确认回滚模拟盘参数至优化记录 #${logId} 变更前的快照？`)) return;
+  try {
+    const res = await api(`/api/paper/rollback/${logId}`, { method: 'POST' });
+    toast(`已回滚至版本 v${res.to_version}`, 4000);
+    await loadPaperOverview();
+  } catch (e) { toast('回滚失败: ' + e.message, 5000); }
+}
+
+async function paperSyncToMain() {
+  if (!confirm('确认将模拟盘当前策略参数（现金保底、确认天数、尾盘止盈止损、成本倍数）同步至主策略设置？不会修改你的实盘资金和微信配置。')) return;
+  try {
+    const res = await api('/api/paper/sync_to_main', { method: 'POST' });
+    toast(`已同步 ${res.synced_keys.length} 项策略参数到主策略设置`, 4500);
+    await loadDashboard();
+    await loadPaperOverview();
+  } catch (e) { toast('同步失败: ' + e.message, 5000); }
+}
+
+async function paperReset() {
+  const capStr = prompt('请输入重置后的模拟盘虚拟初始资金（元，默认 30000）：', '30000');
+  if (capStr === null) return;
+  const cap = Number(capStr);
+  if (!Number.isFinite(cap) || cap < 5000) { toast('初始资金需 >= 5000 元', 4000); return; }
+  const keep = confirm('重置持仓和净值时，是否保留当前已演化出的模拟盘参数？\n【确定】= 保留演化参数，【取消】= 连同参数一起恢复原版 v1');
+  try {
+    await api('/api/paper/reset', { method: 'POST', body: JSON.stringify({ initial_capital: cap, keep_params: keep }) });
+    toast(`模拟盘已重置为 ¥${cap.toLocaleString('zh-CN')}`, 4000);
+    await loadPaperOverview();
+  } catch (e) { toast('重置失败: ' + e.message, 5000); }
+}
+
+async function scheduleRefreshLoop() {
+  await loadDashboard();
+  if (ACTIVE_TAB === 'paper' && paperLoaded) {
+    await loadPaperOverview(true);
+  }
+  const phase = STATE && STATE.runtime ? STATE.runtime.session_phase : '';
+  const delayMs = phase === 'tail_window' ? 30000 : 60000;
+  setTimeout(scheduleRefreshLoop, delayMs);
+}
+
+scheduleRefreshLoop();
 </script>
 </body>
 </html>

@@ -160,6 +160,94 @@ def init_db(db_path: Path | str | None = None) -> None:
                 updated_at TEXT NOT NULL,
                 detail TEXT DEFAULT ''
             );
+
+            -- Isolated Paper Trading & Guardrailed Self-Optimizer tables (zero impact on real portfolio)
+            CREATE TABLE IF NOT EXISTS paper_account (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                enabled INTEGER NOT NULL DEFAULT 1,
+                auto_optimize INTEGER NOT NULL DEFAULT 1,
+                initial_capital REAL NOT NULL DEFAULT 30000.0,
+                cash REAL NOT NULL DEFAULT 30000.0,
+                strategy_version INTEGER NOT NULL DEFAULT 1,
+                params_json TEXT NOT NULL DEFAULT '{}',
+                last_rebalance_date TEXT DEFAULT '',
+                last_regime_tilt TEXT DEFAULT '',
+                last_opt_date TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_positions (
+                symbol TEXT PRIMARY KEY,
+                total_shares INTEGER NOT NULL DEFAULT 0,
+                available_shares INTEGER NOT NULL DEFAULT 0,
+                avg_cost REAL NOT NULL DEFAULT 0.0,
+                t_profit_cum REAL NOT NULL DEFAULT 0.0,
+                today_t_done INTEGER NOT NULL DEFAULT 0,
+                today_t_date TEXT DEFAULT '',
+                open_t_shares INTEGER NOT NULL DEFAULT 0,
+                open_t_buy_price REAL,
+                open_t_target_price REAL,
+                open_t_stop_price REAL,
+                open_t_date TEXT DEFAULT '',
+                tail_shares INTEGER NOT NULL DEFAULT 0,
+                tail_entry_price REAL,
+                tail_entry_date TEXT,
+                tail_tp_price REAL,
+                tail_sl_price REAL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_trades (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trade_date TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                strategy_tag TEXT NOT NULL,
+                action TEXT NOT NULL,
+                shares INTEGER NOT NULL,
+                price REAL NOT NULL,
+                ref_price REAL,
+                fee REAL NOT NULL DEFAULT 0.0,
+                realized_pnl REAL NOT NULL DEFAULT 0.0,
+                pnl_pct REAL,
+                strategy_version INTEGER NOT NULL DEFAULT 1,
+                reason TEXT DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_paper_trades_date ON paper_trades(trade_date DESC, id DESC);
+
+            CREATE TABLE IF NOT EXISTS paper_nav_history (
+                trade_date TEXT PRIMARY KEY,
+                ts TEXT NOT NULL,
+                total_equity REAL NOT NULL,
+                market_value REAL NOT NULL,
+                cash REAL NOT NULL,
+                nav REAL NOT NULL,
+                benchmark_nav REAL NOT NULL DEFAULT 1.0,
+                benchmark_base_close REAL NOT NULL DEFAULT 0.0,
+                daily_ret_pct REAL NOT NULL DEFAULT 0.0,
+                drawdown_pct REAL NOT NULL DEFAULT 0.0,
+                strategy_version INTEGER NOT NULL DEFAULT 1,
+                tilt_mode TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_opt_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                trade_date TEXT NOT NULL,
+                from_version INTEGER NOT NULL,
+                to_version INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                param_key TEXT NOT NULL DEFAULT '',
+                old_value_json TEXT DEFAULT '',
+                new_value_json TEXT DEFAULT '',
+                before_params_json TEXT NOT NULL,
+                after_params_json TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                validation_json TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX IF NOT EXISTS idx_paper_opt_date ON paper_opt_logs(id DESC);
             """
         )
 

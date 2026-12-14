@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 from app.config import BENCHMARK_SYMBOL
-from app import db, market_radar_bridge, portfolio
+from app import db, market_radar_bridge, paper_trader, portfolio
 from app.notifiers.wechat import (
     NotificationDispatcher,
     format_postmarket_summary,
@@ -94,6 +94,7 @@ class MonitorEngine:
         fetch_intraday: bool = True,
         dispatch_signals: bool = False,
         save_snapshots: bool = True,
+        run_paper: bool = False,
         now_dt: datetime | None = None,
     ) -> dict[str, Any]:
         """Execute one full market-scan + strategy evaluation cycle."""
@@ -180,6 +181,21 @@ class MonitorEngine:
                     continue
                 dispatched.append(self.dispatcher.dispatch_signal(sig, settings, now_dt=now, db_path=self.db_path))
 
+        paper_res = None
+        if run_paper and is_market_active_today(quotes, today):
+            try:
+                paper_res = paper_trader.step_paper_trading(
+                    quotes=quotes,
+                    intraday_curves=intraday_curves,
+                    three_layers=three_layers,
+                    breadth_pct=breadth.get("breadth_pct"),
+                    base_settings=settings,
+                    now_dt=now,
+                    db_path=self.db_path,
+                )
+            except Exception as exc:
+                self.last_error = f"paper_step: {exc}"
+
         with self._lock:
             self.latest_quotes = quotes
             self.latest_intraday = intraday_curves
@@ -188,13 +204,15 @@ class MonitorEngine:
             self.latest_regime = reg
             self.latest_eval = eval_res
             self.last_poll_at = now.strftime("%Y-%m-%d %H:%M:%S")
-            self.last_error = ""
+            if not paper_res or paper_res.get("ok"):
+                self.last_error = ""
 
         return {
             "polled_at": self.last_poll_at,
             "quote_count": len(quotes),
             "signal_count": len(eval_res["signals"]),
             "dispatched": dispatched,
+            "paper": paper_res,
         }
 
     def _loop(self) -> None:
@@ -225,11 +243,11 @@ class MonitorEngine:
 
                 elif phase in ("morning", "afternoon"):
                     need_1m = (time.monotonic() - self._last_intraday_fetch_ts) >= 180.0
-                    self.poll_once(fetch_intraday=need_1m, dispatch_signals=True, save_snapshots=True, now_dt=now)
+                    self.poll_once(fetch_intraday=need_1m, dispatch_signals=True, save_snapshots=True, run_paper=True, now_dt=now)
 
                 elif phase == "tail_window":
                     need_1m = (time.monotonic() - self._last_intraday_fetch_ts) >= 120.0
-                    self.poll_once(fetch_intraday=need_1m, dispatch_signals=True, save_snapshots=True, now_dt=now)
+                    self.poll_once(fetch_intraday=need_1m, dispatch_signals=True, save_snapshots=True, run_paper=True, now_dt=now)
                     if hm >= 1440 and self._daily_sent_flags.get("tail") != today:
                         if is_market_active_today(self.latest_quotes, today) and settings.get("enable_tail_decision_push", True):
                             title, body = format_tail_decision_pack(
@@ -241,12 +259,21 @@ class MonitorEngine:
                         self._daily_sent_flags["tail"] = today
 
                 elif phase == "postmarket" and hm >= 1515 and self._daily_sent_flags.get("postmarket") != today:
-                    self.poll_once(fetch_intraday=False, dispatch_signals=False, save_snapshots=False, now_dt=now)
+                    self.poll_once(fetch_intraday=False, dispatch_signals=False, save_snapshots=False, run_paper=True, now_dt=now)
                     if is_market_active_today(self.latest_quotes, today):
                         # Sync daily bars once after close & optionally send daily review
                         provider = get_provider(settings.get("data_provider", "free_public"))
                         wl = db.get_watchlist(enabled_only=True, db_path=self.db_path)
                         provider.sync_history_to_db([a["symbol"] for a in wl], include_min15=False, db_path=self.db_path)
+                        # Guardrailed post-market small-step optimization for paper account (once per trading day)
+                        try:
+                            pa = paper_trader.ensure_paper_account(db_path=self.db_path)
+                            if pa.get("auto_optimize") and pa.get("last_opt_date") != today:
+                                paper_trader.run_guardrailed_optimization(
+                                    trigger="auto_postmarket", now_dt=now, db_path=self.db_path
+                                )
+                        except Exception as exc:
+                            self.last_error = f"paper_opt: {exc}"
                         if settings.get("enable_postmarket_summary", True):
                             ps = portfolio.build_portfolio_summary(
                                 self.latest_quotes, wl, self.latest_regime, settings, db_path=self.db_path

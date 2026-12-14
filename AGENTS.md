@@ -20,8 +20,9 @@ ashare-t-assistant/
 ├── Dockerfile                  # Cross-platform Linux / NAS / VPS container
 ├── app/
 │   ├── config.py               # BASE_DIR, 3-year vetted 4-module defaults, risk/fee defaults
-│   ├── db.py                   # SQLite WAL schema & CRUD (data/assistant.db)
+│   ├── db.py                   # SQLite WAL schema & CRUD (data/assistant.db, incl. isolated paper_* tables)
 │   ├── market_radar_bridge.py  # Read-only WAL reader for market-radar/data/market.db + fallback
+│   ├── paper_trader.py         # Isolated auto paper-trading engine, diagnostics & guardrailed self-optimizer
 │   ├── portfolio.py            # Lightweight T+1 position ledger, T+0 cost dilution, drift alerts
 │   ├── scheduler.py            # A-share session-phase variable-speed monitor & push scheduler
 │   ├── server.py               # FastAPI REST API (port 8766) & static UI host

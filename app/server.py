@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import BENCHMARK_SYMBOL, MODULES
-from app import db, market_radar_bridge, portfolio
+from app import db, market_radar_bridge, paper_trader, portfolio
 from app.notifiers.wechat import (
     NotificationDispatcher,
     format_premarket_brief,
@@ -94,6 +94,16 @@ class SettingsUpdateReq(BaseModel):
 
 class BriefSendReq(BaseModel):
     kind: str = "tail"  # premarket | tail
+
+
+class PaperConfigReq(BaseModel):
+    enabled: bool | None = None
+    auto_optimize: bool | None = None
+
+
+class PaperResetReq(BaseModel):
+    initial_capital: float = Field(default=30000.0, ge=5000.0, le=100000000.0)
+    keep_params: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -367,3 +377,78 @@ def api_notify_send_brief(req: BriefSendReq):
             bundle["regime"] or {},
         )
     return dispatcher.send_message(title, body, settings)
+
+
+# ---------------------------------------------------------------------------
+# Isolated Paper Trading & Guardrailed Self-Optimizer Routes
+# ---------------------------------------------------------------------------
+@app.get("/api/paper/overview")
+def api_paper_overview():
+    db.init_db()
+    settings = db.get_settings()
+    bundle = engine.get_live_bundle()
+    three_layers = bundle["three_layers"] or market_radar_bridge.get_three_layer_status(
+        override_db_path=settings.get("market_radar_db_override", "")
+    )
+    return paper_trader.build_paper_overview(
+        quotes=bundle["quotes"] or {},
+        three_layers=three_layers,
+        base_settings=settings,
+    )
+
+
+@app.post("/api/paper/config")
+def api_paper_config(req: PaperConfigReq):
+    acct = paper_trader.update_paper_config(enabled=req.enabled, auto_optimize=req.auto_optimize)
+    return {"ok": True, "account": acct}
+
+
+@app.post("/api/paper/step")
+def api_paper_step():
+    try:
+        settings = db.get_settings()
+        bundle = engine.get_live_bundle()
+        if not bundle["quotes"]:
+            engine.poll_once(fetch_intraday=True, dispatch_signals=False, save_snapshots=False, run_paper=False)
+            bundle = engine.get_live_bundle()
+        three_layers = bundle["three_layers"] or market_radar_bridge.get_three_layer_status(
+            override_db_path=settings.get("market_radar_db_override", "")
+        )
+        res = paper_trader.step_paper_trading(
+            quotes=bundle["quotes"] or {},
+            intraday_curves=bundle["intraday"] or {},
+            three_layers=three_layers,
+            breadth_pct=(bundle["breadth"] or {}).get("breadth_pct"),
+            base_settings=settings,
+            force_bootstrap=True,
+        )
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/paper/optimize")
+def api_paper_optimize():
+    res = paper_trader.run_guardrailed_optimization(trigger="manual")
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "优化执行失败"))
+    return res
+
+
+@app.post("/api/paper/rollback/{log_id}")
+def api_paper_rollback(log_id: int):
+    try:
+        return paper_trader.rollback_paper_version(log_id=log_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/paper/sync_to_main")
+def api_paper_sync_to_main():
+    return paper_trader.sync_paper_params_to_main()
+
+
+@app.post("/api/paper/reset")
+def api_paper_reset(req: PaperResetReq):
+    acct = paper_trader.reset_paper_account(initial_capital=req.initial_capital, keep_params=req.keep_params)
+    return {"ok": True, "account": acct}
